@@ -1,0 +1,483 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "DM Sans Variable", sans-serif;
+  --font-display: "Fraunces Variable", Georgia, serif;
+  --color-paper: #fffbf4;
+  --color-ink: #0c1930;
+  --color-muted: #e0ebfa;
+  --color-navy: #0a152c;
+  --color-surface: #152c49;
+  --color-surface-hover: #25486f;
+  --color-counter-track: #415580;
+  --color-counter-face: #172549;
+  --color-gold: #f6d58c;
+  --color-gold-hover: #ffebc2;
+  --color-outline: #9db5d1;
+}
+
+:root {
+  color-scheme: dark;
+}
+
+body {
+  isolation: isolate;
+  min-height: 100vh;
+  color: var(--color-paper);
+  background-color: var(--color-navy);
+  position: relative;
+}
+
+body::before {
+  content: "";
+  position: fixed;
+  inset: -16px;
+  z-index: -1;
+  pointer-events: none;
+  background-image:
+    linear-gradient(rgb(5 14 31 / 44%), rgb(5 14 31 / 56%)),
+    url("/app-bg-4.jpg");
+  background-position: center;
+  background-size: cover;
+  background-repeat: no-repeat;
+  filter: blur(8px);
+}
+
+h1,
+h2,
+.site-title,
+.hero-number,
+.total-number {
+  /* font-family: var(--font-display); */
+  font-optical-sizing: auto;
+}
+
+h1 {
+  font-size: clamp(2.125rem, 5.3vw, 3rem);
+  font-weight: 700;
+  line-height: 1.12;
+}
+
+h2 {
+  font-size: clamp(1.375rem, 3.5vw, 1.5625rem);
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+button:not(:disabled) {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: default;
+  opacity: 0.48;
+}
+
+:where(a, button):focus-visible {
+  outline: 3px solid var(--color-gold);
+  outline-offset: 4px;
+}
+
+.pill {
+  display: inline-flex;
+  min-height: 2.5rem;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: var(--color-gold);
+  color: var(--color-ink);
+  padding: 0.5rem 1.125rem;
+  font-size: 0.875rem;
+  font-weight: 750;
+}
+
+.streak-link {
+  min-height: 2.75rem;
+  white-space: nowrap;
+}
+
+.streak-link:hover {
+  background: var(--color-gold-hover);
+}
+
+.primary-button,
+.outline-button,
+.arrow-button {
+  display: inline-flex;
+  min-height: 2.75rem;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid transparent;
+  border-radius: 999px;
+}
+
+.primary-button {
+  padding: 0.75rem 1.375rem;
+  color: var(--color-ink);
+  background: var(--color-gold);
+  font-weight: 750;
+}
+
+.primary-button:not(:disabled):hover {
+  background: var(--color-gold-hover);
+}
+
+.outline-button,
+.arrow-button {
+  border-color: var(--color-outline);
+  background: var(--color-surface);
+  color: var(--color-paper);
+}
+
+.outline-button {
+  padding: 0.5rem 1.5rem;
+}
+
+.outline-button:not(:disabled):hover,
+.arrow-button:not(:disabled):hover {
+  background: var(--color-surface-hover);
+}
+
+.text-link {
+  display: inline-block;
+  color: var(--color-gold);
+  font-weight: 750;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.text-link:hover {
+  color: var(--color-gold-hover);
+}
+
+.site-header {
+  width: 100%;
+  max-width: 80rem;
+  margin-inline: auto;
+  padding-inline: 5rem;
+}
+
+.site-header {
+  padding-block: 2rem;
+}
+
+.today-footer {
+  width: 100%;
+  max-width:30rem;
+  position: absolute;
+  left: 5rem;
+  bottom: 5rem;
+  margin-inline: auto;
+  margin-top: auto;
+  padding-bottom: 2rem;
+  /* border: 2px solid red; */
+  font-family: var(--font-display);
+
+  font-size: clamp(1.125rem, 2vw, 1rem);
+  line-height: 1.35;
+}
+
+.today-footer p {
+  max-width: 34ch;
+  text-wrap: pretty;
+}
+
+.today-footer cite {
+  display: block;
+  margin-top: 0.375rem;
+  color: var(--color-gold);
+  font-family: var(--font-sans);
+  font-size: 0.875rem;
+  font-style: normal;
+  font-weight: 650;
+}
+
+.site-title {
+  font-size: 1.4375rem;
+  font-weight: 700;
+  line-height: 1.18;
+}
+
+.today-content {
+  max-width: 32.5rem;
+  padding: clamp(2rem, 8.75vh, 4rem) 1.25rem 1.75rem;
+}
+
+.today-content h1 {
+  font-size: clamp(2.125rem, 5.3vw, 2.875rem);
+}
+
+.daily-counter {
+  display: flex;
+  width: min(100%, 21.25rem);
+  aspect-ratio: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  margin: 1.375rem auto 0;
+  border: 8px solid transparent;
+  border-radius: 50%;
+  background:
+    linear-gradient(var(--color-counter-face), var(--color-counter-face))
+      padding-box,
+    conic-gradient(
+        var(--color-gold) 0 var(--daily-progress),
+        var(--color-counter-track) var(--daily-progress) 100%
+      )
+      border-box;
+  box-shadow: inset 0 0 0 7px rgb(157 181 209 / 24%);
+}
+
+.hero-number {
+  color: var(--color-paper);
+  font-size: clamp(7rem, 24vw, 11.25rem);
+  font-weight: 700;
+  line-height: 1.04;
+  letter-spacing: -0.045em;
+}
+
+.daily-counter .hero-number {
+  font-family: "Space Grotesk Variable", var(--font-sans);
+  font-size: clamp(6rem, 32vw, 8.75rem);
+  font-weight: 300;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: normal;
+}
+
+.goal {
+  color: var(--color-muted);
+  font-size: clamp(1.125rem, 4.5vw, 1.375rem);
+  line-height: 1;
+}
+
+.remaining {
+  margin: 1.4375rem 0;
+  color: var(--color-muted);
+  font-size: 1.125rem;
+}
+
+.mic-button {
+  min-width: min(14rem, 100%);
+  min-height: 4.5rem;
+  max-width: 100%;
+  padding-inline: 1.5rem;
+  font-size: clamp(1rem, 3.8vw, 1.25rem);
+}
+
+.tap-button {
+  margin-top: 0.875rem;
+  font-weight: 750;
+}
+
+.listening-dot {
+  width: 0.625rem;
+  height: 0.625rem;
+  border-radius: 50%;
+  background: #125946;
+}
+
+.mic-message {
+  color: var(--color-muted);
+  font-size: 0.875rem;
+}
+
+.mic-message:not(:empty) {
+  margin-top: 0.375rem;
+}
+
+.today-actions {
+  margin-top: 0.875rem;
+}
+
+.reset-dialog {
+  width: min(24rem, calc(100% - 2rem));
+  margin: auto;
+  border: 1px solid var(--color-outline);
+  border-radius: 1.5rem;
+  padding: 1.5rem;
+  background: var(--color-surface);
+  color: var(--color-paper);
+}
+
+.reset-dialog p {
+  margin-top: 0.5rem;
+  color: var(--color-muted);
+}
+
+.reset-dialog::backdrop {
+  background: rgb(4 12 27 / 72%);
+}
+
+.completion-content {
+  min-height: 100svh;
+  max-width: 46rem;
+  justify-content: center;
+  padding: 3rem 1.25rem;
+}
+
+.completion-content .hero-number {
+  margin: 1rem 0 1.5rem;
+  color: var(--color-gold);
+  font-size: clamp(8.125rem, 25vw, 13.75rem);
+}
+
+.completion-content h1 {
+  font-size: clamp(2.5rem, 7.5vw, 3.5rem);
+}
+
+.completion-content p {
+  margin: 1.5rem 0;
+  color: var(--color-muted);
+  font-size: 1.125rem;
+}
+
+.completion-content .primary-button {
+  min-height: 4rem;
+  padding-inline: 3rem;
+  font-size: 1.125rem;
+}
+
+.completion-content .text-link {
+  margin-top: 2rem;
+}
+
+.calendar-page {
+  max-width: 80rem;
+  padding: 2.75rem 5rem 4rem;
+}
+
+.calendar-page h1 {
+  margin: 2.25rem 0 1.5rem;
+}
+
+.calendar-layout {
+  grid-template-columns: minmax(0, 2.38fr) minmax(0, 1fr);
+  gap: 1.5rem;
+}
+
+.month-bar {
+  margin-bottom: 0.375rem;
+}
+
+.arrow-button {
+  width: 2.75rem;
+}
+
+.calendar-grid {
+  gap: 0.5rem;
+}
+
+.weekday {
+  padding-bottom: 0.625rem;
+  color: var(--color-muted);
+  font-size: 0.8125rem;
+  font-weight: 750;
+}
+
+.calendar-day {
+  display: grid;
+  min-height: clamp(3rem, 6vw, 4.5rem);
+  place-items: center;
+  border-radius: 0.875rem;
+  border: 1px solid rgb(157 181 209 / 45%);
+  background: var(--color-surface);
+  font-weight: 750;
+}
+
+.calendar-day[data-complete="true"] {
+  border-color: var(--color-gold);
+  background: var(--color-gold);
+  color: var(--color-ink);
+}
+
+.calendar-day[aria-current="date"] {
+  border-color: var(--color-gold);
+  box-shadow: inset 0 0 0 1px var(--color-gold);
+}
+
+.calendar-day[data-complete="true"][aria-current="date"] {
+  box-shadow: inset 0 0 0 2px var(--color-ink);
+}
+
+.total-card {
+  overflow-wrap: anywhere;
+  /* border-radius: 1.5rem;
+  border: 1px solid rgb(157 181 209 / 45%);
+  background: var(--color-surface); */
+  padding: 2rem;
+}
+
+.total-number {
+  margin-bottom: 0.5rem;
+  color: var(--color-gold);
+  font-size: clamp(3rem, 6vw, 4.5rem);
+  font-weight: 700;
+  line-height: 1.12;
+}
+
+.calendar-legend {
+  margin-top: 1.375rem;
+  color: var(--color-muted);
+  font-size: 0.9375rem;
+  line-height: 1.35;
+}
+
+@media (max-width: 900px) {
+  .site-header,
+  .today-footer,
+  .calendar-page {
+    padding-inline: 2rem;
+  }
+}
+
+@media (max-width: 680px) {
+  .site-header,
+  .calendar-page {
+    padding: 1.25rem 1.25rem 2rem;
+  }
+
+  .today-footer {
+    left: 0;
+    padding-inline: 1.25rem;
+  }
+
+  .site-title {
+    font-size: clamp(1.0625rem, 4vw, 1.375rem);
+  }
+
+  .streak-link {
+    padding-inline: 0.75rem;
+    font-size: 0.8125rem;
+  }
+
+  .today-content {
+    padding-top: clamp(1.15rem, 4vh, 2.25rem);
+  }
+
+  .mic-button {
+    min-height: 3.75rem;
+  }
+
+  .calendar-page h1 {
+    margin: 1.75rem 0 1.25rem;
+  }
+
+  .calendar-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .calendar-grid {
+    gap: 0.375rem;
+  }
+
+  .calendar-day {
+    min-height: clamp(2.375rem, 10vw, 3.75rem);
+    border-radius: 0.625rem;
+    font-size: 0.875rem;
+  }
+
+  .total-card {
+    padding: 1.5rem;
+  }
+}

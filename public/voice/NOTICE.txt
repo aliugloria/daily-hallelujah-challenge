@@ -1,0 +1,5 @@
+The Vosk English speech model (vosk-model-small-en-us-0.15) is distributed
+under the Apache License, Version 2.0. The model files are unmodified and
+repacked from ZIP to a gzipped tar archive for Vosk Browser.
+
+Source: https://alphacephei.com/vosk/models

@@ -1,0 +1,82 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  allTimeTotal, bestStreak, countOn, currentStreak, localDayKey, millisecondsUntilMidnight, readHistory, updateToday,
+} from "../lib/progress";
+
+test("rolls the active count over at local midnight and preserves yesterday", () => {
+  const before = new Date(2026, 11, 31, 23, 59, 59, 900);
+  const after = new Date(before.getTime() + millisecondsUntilMidnight(before));
+  assert.equal(millisecondsUntilMidnight(before), 100);
+  assert.equal(localDayKey(before), "2026-12-31");
+  assert.equal(localDayKey(after), "2027-01-01");
+
+  const { history } = updateToday({}, before, 17);
+  assert.equal(countOn(history, localDayKey(after)), 0);
+  const next = updateToday(history, after, 1);
+  assert.equal(countOn(next.history, "2026-12-31"), 17);
+  assert.equal(countOn(next.history, "2027-01-01"), 1);
+  assert.equal(allTimeTotal(next.history), 18);
+});
+
+test("caps additions and keeps the first-completion marker after undo and reset", () => {
+  const now = new Date(2026, 10, 30);
+  const full = updateToday({}, now, 103);
+  assert.equal(full.added, 100);
+  assert.equal(full.firstCompletion, true);
+  assert.equal(updateToday(full.history, now, 1).added, 0);
+
+  const undone = updateToday(full.history, now, -1);
+  assert.equal(countOn(undone.history, "2026-11-30"), 99);
+  const completedAgain = updateToday(undone.history, now, 1);
+  assert.equal(completedAgain.reachedGoal, true);
+  assert.equal(completedAgain.firstCompletion, false);
+
+  const reset = updateToday(full.history, now, "reset");
+  assert.equal(countOn(reset.history, "2026-11-30"), 0);
+  const persistedReset = readHistory(JSON.stringify(reset.history));
+  assert.equal(updateToday(persistedReset, now, 100).firstCompletion, false);
+});
+
+test("counts consecutive completed days while giving an unfinished today a grace period", () => {
+  const history = readHistory(JSON.stringify({
+    "2026-11-28": { count: 100 },
+    "2026-11-29": { count: 100 },
+    "2026-11-30": { count: 100 },
+    "2026-12-01": { count: 12 },
+  }));
+  assert.equal(currentStreak({}, "2026-11-30"), 0);
+  assert.equal(currentStreak(history, "2026-11-30"), 3);
+  assert.equal(currentStreak(history, "2026-12-01"), 3);
+  assert.equal(currentStreak(history, "2026-12-02"), 0);
+  assert.equal(currentStreak(updateToday(history, new Date(2026, 11, 1), 88).history, "2026-12-01"), 4);
+});
+
+test("loads valid records from malformed storage and clamps out-of-range counts", () => {
+  assert.deepEqual(readHistory(null), {});
+  assert.deepEqual(readHistory("{invalid json"), {});
+  assert.deepEqual(readHistory("[]"), {});
+  assert.deepEqual(readHistory(JSON.stringify({
+    "2026-02-29": { count: 3 },
+    "2026-11-28": { count: "100" },
+    "2026-11-29": { count: -3 },
+    "2026-11-30": { count: 500 },
+  })), {
+    "2026-11-29": { count: 0, celebrated: false },
+    "2026-11-30": { count: 100, celebrated: true },
+  });
+});
+
+test("finds the longest completed run across years, independent of the current streak", () => {
+  const history = readHistory(JSON.stringify({
+    "2027-01-04": { count: 100 },
+    "2027-01-02": { count: 100 },
+    "2026-12-31": { count: 100 },
+    "2027-01-03": { count: 99, celebrated: true },
+    "2027-01-01": { count: 100 },
+  }));
+
+  assert.equal(bestStreak({}), 0);
+  assert.equal(bestStreak(history), 3);
+  assert.equal(currentStreak(history, "2027-01-04"), 1);
+});

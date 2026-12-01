@@ -1,0 +1,192 @@
+"use client";
+
+import Link from "next/link";
+import { useState } from "react";
+import {
+  allTimeTotal,
+  bestStreak,
+  countOn,
+  currentStreak,
+  DAILY_GOAL,
+  dateFromKey,
+  localDayKey,
+} from "../lib/progress";
+import { useProgress } from "../lib/progress-store";
+
+const weekdays = [
+  "Monday",
+  "Tuesday",
+  "Wednesday",
+  "Thursday",
+  "Friday",
+  "Saturday",
+  "Sunday",
+];
+const monthFormatter = new Intl.DateTimeFormat("en", {
+  month: "long",
+  year: "numeric",
+});
+const dateFormatter = new Intl.DateTimeFormat("en", {
+  month: "long",
+  day: "numeric",
+  year: "numeric",
+});
+const numberFormatter = new Intl.NumberFormat("en");
+
+function MonthArrow({ direction }: { direction: "previous" | "next" }) {
+  return (
+    <svg
+      aria-hidden="true"
+      width="16"
+      height="16"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d={direction === "previous" ? "m10 3-5 5 5 5" : "m6 3 5 5-5 5"} />
+    </svg>
+  );
+}
+
+export function Calendar() {
+  const progress = useProgress();
+  const [selectedMonth, setSelectedMonth] = useState<string | null>(null);
+  const month =
+    selectedMonth ?? (progress ? `${progress.today.slice(0, 7)}-01` : null);
+  const first = month ? dateFromKey(month) : null;
+  const leadingDays = first ? (first.getDay() + 6) % 7 : 0;
+  const last = first ? new Date(first) : null;
+  last?.setMonth(last.getMonth() + 1, 0);
+  const days = last?.getDate() ?? 0;
+  const streak = progress ? currentStreak(progress.history, progress.today) : 0;
+  const stats = [
+    { label: "current streak", value: streak },
+    {
+      label: "best streak",
+      value: progress ? bestStreak(progress.history) : 0,
+    },
+    {
+      label: "total hallelujahs",
+      value: progress ? allTimeTotal(progress.history) : 0,
+    },
+  ];
+
+  function shiftMonth(delta: number) {
+    if (!month) return;
+    const next = dateFromKey(month);
+    next.setMonth(next.getMonth() + delta);
+    const key = localDayKey(next);
+    setSelectedMonth(key === `${progress?.today.slice(0, 7)}-01` ? null : key);
+  }
+
+  return (
+    <main className="calendar-page mx-auto w-full">
+      <Link className="text-link" href="/">
+        Back to today
+      </Link>
+
+
+      <h1>
+        {streak} {streak === 1 ? "day" : "days"} of praise
+      </h1>
+
+
+
+      <div className="calendar-layout grid items-start">
+        <section aria-labelledby="calendar-month">
+          <div className="month-bar flex items-center justify-between gap-3">
+            <h2 id="calendar-month" aria-live="polite">
+              {first ? monthFormatter.format(first) : "Calendar"}
+            </h2>
+            <div className="flex gap-2">
+              <button
+                className="arrow-button"
+                aria-label="Previous month"
+                type="button"
+                disabled={!first}
+                onClick={() => shiftMonth(-1)}
+              >
+                <MonthArrow direction="previous" />
+              </button>
+              <button
+                className="arrow-button"
+                aria-label="Next month"
+                type="button"
+                disabled={!first}
+                onClick={() => shiftMonth(1)}
+              >
+                <MonthArrow direction="next" />
+              </button>
+            </div>
+          </div>
+          <div
+            className="calendar-grid grid grid-cols-7 text-center"
+            aria-hidden="true"
+          >
+            {weekdays.map((day) => (
+              <span className="weekday" key={day}>
+                {day.slice(0, 2)}
+              </span>
+            ))}
+          </div>
+          <ol
+            className="calendar-grid grid grid-cols-7 text-center"
+            role="list"
+          >
+            {month &&
+              Array.from({ length: days }, (_, index) => {
+                const day = index + 1;
+                const key = `${month.slice(0, 7)}-${String(day).padStart(2, "0")}`;
+                const complete = progress
+                  ? countOn(progress.history, key) === DAILY_GOAL
+                  : false;
+                const today = key === progress?.today;
+                return (
+                  <li
+                    key={key}
+                    className="calendar-day"
+                    data-complete={complete}
+                    aria-current={today ? "date" : undefined}
+                    style={
+                      index === 0
+                        ? { gridColumnStart: leadingDays + 1 }
+                        : undefined
+                    }
+                  >
+                    <time dateTime={key}>
+                      <span aria-hidden="true">{day}</span>
+                      <span className="sr-only">
+                        {dateFormatter.format(dateFromKey(key))}
+                        {complete ? ", complete" : ""}
+                      </span>
+                    </time>
+                  </li>
+                );
+              })}
+          </ol>
+        </section>
+
+
+
+        <aside className="total-card rounded-md bg-white/5 backdrop-blur-2xl " aria-label="Praise statistics">
+          <dl className="grid gap-6">
+            {stats.map(({ label, value }) => (
+              <div key={label} className="grid">
+                <dt className="row-start-2">{label}</dt>
+                <dd className="total-number row-start-1">
+                  {numberFormatter.format(value)}
+                </dd>
+              </div>
+            ))}
+          </dl>
+          <p className="calendar-legend">
+            Gold days are complete. Missed a day? Just begin again.
+          </p>
+        </aside>
+      </div>
+    </main>
+  );
+}
