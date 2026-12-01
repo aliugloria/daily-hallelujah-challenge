@@ -2,11 +2,13 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useRef, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useHallelujahCounter } from "../hooks/useHallelujahCounter";
+import { queueVictorySound, setCelebrationSoundListening, stopCelebrationSound } from "../lib/celebration-sound";
 import { celebrateCounts } from "../lib/confetti";
 import { countOn, currentStreak, DAILY_GOAL } from "../lib/progress";
 import { changeToday, useProgress } from "../lib/progress-store";
+import { CelebrationSoundToggle } from "./celebration-sound-toggle";
 
 function MicrophoneIcon() {
   return (
@@ -37,17 +39,31 @@ export function Today() {
   const complete = count === DAILY_GOAL;
 
   function add(amount: number) {
-    const { added, firstCompletion, reachedGoal } = changeToday(amount);
+    const { added, firstCompletion, reachedGoal, today } = changeToday(amount);
     if (added) celebrateCounts(added, reachedGoal);
-    if (firstCompletion) router.push("/complete/");
+    if (firstCompletion) {
+      queueVictorySound(today);
+      router.push("/complete/");
+    }
     return reachedGoal;
   }
 
   const mic = useHallelujahCounter(add);
+  useEffect(() => {
+    stopCelebrationSound("completion");
+    return () => {
+      stopCelebrationSound("preview");
+      setCelebrationSoundListening(false);
+    };
+  }, []);
   const micOn = mic.status !== "idle";
+  useEffect(() => {
+    if (!micOn) setCelebrationSoundListening(false);
+  }, [micOn]);
+
   const listeningMessage =
     mic.pending > 0
-      ? `Heard ${mic.pending} ${mic.pending === 1 ? "hallelujah" : "hallelujahs"}. Confirming…`
+      ? `Heard ${mic.pending} ${mic.pending === 1 ? "hallelujah" : "hallelujahs"}. Pause briefly to confirm.`
       : "Say “hallelujah” to count.";
   const micLabel = {
     idle: "Start listening",
@@ -66,25 +82,39 @@ export function Today() {
     dialog.current?.close();
   }
 
+  function startListening() {
+    setCelebrationSoundListening(true);
+    if (!mic.start(boostQuietSpeech)) setCelebrationSoundListening(false);
+  }
+
   return (
     <>
       <header className="site-header flex items-center justify-between gap-3">
         <span className="site-title">~DHC~</span>
 
-        <Link
-          className="pill streak-link text-ink"
-          href="/calendar/"
-          aria-label={`${streak} day streak. View calendar`}
-        >
-          {streak} day streak
-        </Link>
+        <div className="flex items-center gap-2 sm:gap-5 md:gap-6">
+          <Link
+            className="pill streak-link text-ink"
+            href="/calendar/"
+            aria-label={`${streak} day streak. View calendar`}
+          >
+            {streak} day streak
+          </Link>
+
+          <div className="hidden h-7 w-0.5 bg-white/25 sm:block" aria-hidden="true" />
+          <CelebrationSoundToggle disabled={micOn} />
+        </div>
       </header>
-      <p className="absolute bottom-8  right-4  w-fit text-white/45 italic text-xs">Please allow app to access your microphone</p>
+
+      <p className="absolute bottom-8  right-4  w-fit text-white/45 italic text-xs">
+        Please allow app to access your microphone
+      </p>
       {/* rounded-md shadow-2xl backdrop-blur-2xl */}
       <main className="today-content mx-auto w-full text-center">
         <p className="font-extralight text-center text-4xl">
           Shout hallelujah !{" "}
         </p>
+
         <div
           className="daily-counter"
           aria-hidden="true"
@@ -97,9 +127,10 @@ export function Today() {
           <span className="hero-number">{count}</span>/
           <span className="goal">{DAILY_GOAL}</span>
         </div>
+
         <progress
           className="sr-only"
-          aria-label="Today’s hallelujahs"
+          aria-label="Today's hallelujahs"
           max={DAILY_GOAL}
           value={count}
         />
@@ -109,7 +140,7 @@ export function Today() {
         </p> */}
 
         <p className="remaining" aria-live="polite">
-          {complete &&  ('Today is complete.')}
+          {complete && "Today is complete."}
         </p>
 
         <div className="flex justify-center mt-5">
@@ -119,7 +150,7 @@ export function Today() {
             disabled={
               !progress || mic.status === "stopping" || (complete && !micOn)
             }
-            onClick={micOn ? mic.stop : () => mic.start(boostQuietSpeech)}
+            onClick={micOn ? mic.stop : startListening}
           >
             {mic.status === "listening" ? (
               <span className="listening-dot" aria-hidden="true" />
@@ -129,13 +160,16 @@ export function Today() {
             {micLabel}
           </button>
         </div>
+
         <p className="mic-message" role="status">
-          {mic.message || (mic.status === "listening"
-            ? listeningMessage
-            : mic.status === "starting" || mic.status === "reconnecting"
-              ? "Wait for Listening before speaking."
-              : "")}
+          {mic.message ||
+            (mic.status === "listening"
+              ? listeningMessage
+              : mic.status === "starting" || mic.status === "reconnecting"
+                ? "Wait for Listening before speaking."
+                : "")}
         </p>
+
         <label className="mx-auto mt-1 flex min-h-11 w-fit cursor-pointer items-center gap-2 text-sm text-muted has-disabled:cursor-default">
           <input
             className="size-4 accent-gold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold"

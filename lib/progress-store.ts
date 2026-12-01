@@ -69,6 +69,7 @@ export function useProgress() {
 
 export function changeToday(action: number | "reset") {
   const now = new Date();
+  const today = localDayKey(now);
   const history = storageFailed ? snapshot?.history ?? {} : loadHistory();
   const result = updateToday(history, now, action);
 
@@ -80,6 +81,6 @@ export function changeToday(action: number | "reset") {
     }
   }
 
-  publish({ today: localDayKey(now), history: result.history });
-  return result;
+  publish({ today, history: result.history });
+  return { ...result, today };
 }

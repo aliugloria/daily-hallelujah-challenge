@@ -25,6 +25,7 @@ function closeSession(session: Session | null) {
 function releaseNative(recognition: SpeechRecognizer) {
   recognition.onstart = null;
   if ("onaudiostart" in recognition) recognition.onaudiostart = null;
+  if ("onaudioend" in recognition) recognition.onaudioend = null;
   recognition.onend = null;
   recognition.onerror = null;
   recognition.onresult = null;
@@ -58,6 +59,7 @@ export function useHallelujahCounter(onCount: (count: number) => boolean) {
       cancel();
       return;
     }
+    if (!session.shouldRestart) return;
 
     session.shouldRestart = false;
     setStatus("stopping");
@@ -65,16 +67,16 @@ export function useHallelujahCounter(onCount: (count: number) => boolean) {
   }
 
   function start(boostQuietSpeech = false) {
-    if (sessionRef.current) return;
+    if (sessionRef.current) return true;
     const Recognition = speechRecognitionConstructor();
     const localAvailable = canUseLocalSpeech();
     if (!Recognition && !localAvailable) {
       setMessage(unsupported);
-      return;
+      return false;
     }
     if (boostQuietSpeech && !localAvailable) {
       setMessage("Mic boost requires on-device audio support. Turn it off to use the browser’s voice recognition.");
-      return;
+      return false;
     }
 
     const session: Session = { shouldRestart: true };
@@ -99,7 +101,7 @@ export function useHallelujahCounter(onCount: (count: number) => boolean) {
 
     function handleCount(added: number, tentative: number) {
       setPending(tentative);
-      if (added && onCount(added)) cancel();
+      if (added && onCount(added)) stop();
     }
 
     function reconnect(connect: () => void) {
@@ -139,8 +141,32 @@ export function useHallelujahCounter(onCount: (count: number) => boolean) {
       setLocal(false);
       const recognition = new Recognition();
       const countSpeech = createSpeechCounter();
-      session.stop = () => recognition.stop();
-      session.abort = () => releaseNative(recognition);
+      let audioEnded = false;
+      let endTimer: ReturnType<typeof setTimeout> | undefined;
+
+      function release() {
+        clearTimeout(endTimer);
+        releaseNative(recognition);
+      }
+
+      function finish() {
+        if (session.abort !== release) return;
+        release();
+        reconnect(() => connectNative(Recognition));
+      }
+
+      function waitForEnd() {
+        audioEnded = true;
+        if (session.shouldRestart) setStatus("reconnecting");
+        // Give the service a chance to flush final results before recovering.
+        endTimer ??= setTimeout(finish, 1_200);
+      }
+
+      session.stop = () => {
+        waitForEnd();
+        recognition.stop();
+      };
+      session.abort = release;
       recognition.continuous = true;
       recognition.interimResults = true;
       recognition.lang = "en-US";
@@ -148,13 +174,17 @@ export function useHallelujahCounter(onCount: (count: number) => boolean) {
       const markListening = () => setStatus(session.shouldRestart ? "listening" : "stopping");
       if ("onaudiostart" in recognition) recognition.onaudiostart = markListening;
       else recognition.onstart = markListening;
+      if ("onaudioend" in recognition) recognition.onaudioend = waitForEnd;
       recognition.onresult = (event) => {
-        markListening();
+        if (!audioEnded) markListening();
         const { added, pending } = countSpeech(event);
         handleCount(added, pending);
       };
       recognition.onerror = ({ error }) => {
-        if (error === "no-speech" || error === "aborted") return;
+        if (error === "no-speech" || error === "aborted") {
+          waitForEnd();
+          return;
+        }
         if ((error === "network" || error === "language-not-supported") && localAvailable && session.shouldRestart) {
           session.abort?.();
           preferLocal.current = true;
@@ -164,7 +194,7 @@ export function useHallelujahCounter(onCount: (count: number) => boolean) {
         }
         report(error);
       };
-      recognition.onend = () => reconnect(() => connectNative(Recognition));
+      recognition.onend = finish;
 
       try {
         recognition.start();
@@ -177,6 +207,7 @@ export function useHallelujahCounter(onCount: (count: number) => boolean) {
 
     if (Recognition && !preferLocal.current && !boostQuietSpeech) connectNative(Recognition);
     else connectLocal();
+    return sessionRef.current === session;
   }
 
   return { status, message, pending, local, start, stop, cancel };
