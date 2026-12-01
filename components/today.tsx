@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useRef, type CSSProperties } from "react";
+import { useRef, useState, type CSSProperties } from "react";
 import { useHallelujahCounter } from "../hooks/useHallelujahCounter";
 import { celebrateCounts } from "../lib/confetti";
 import { countOn, currentStreak, DAILY_GOAL } from "../lib/progress";
@@ -31,6 +31,7 @@ export function Today() {
   const progress = useProgress();
   const router = useRouter();
   const dialog = useRef<HTMLDialogElement>(null);
+  const [boostQuietSpeech, setBoostQuietSpeech] = useState(false);
   const count = progress ? countOn(progress.history, progress.today) : 0;
   const streak = progress ? currentStreak(progress.history, progress.today) : 0;
   const complete = count === DAILY_GOAL;
@@ -78,6 +79,7 @@ export function Today() {
           {streak} day streak
         </Link>
       </header>
+      <p className="absolute bottom-8 right-4  w-fit text-white/45 italic text-xs">Please allow app to access your microphone</p>
       {/* rounded-md shadow-2xl backdrop-blur-2xl */}
       <main className="today-content mx-auto w-full text-center">
         <p className="font-extralight text-center text-4xl">
@@ -117,7 +119,7 @@ export function Today() {
             disabled={
               !progress || mic.status === "stopping" || (complete && !micOn)
             }
-            onClick={micOn ? mic.stop : mic.start}
+            onClick={micOn ? mic.stop : () => mic.start(boostQuietSpeech)}
           >
             {mic.status === "listening" ? (
               <span className="listening-dot" aria-hidden="true" />
@@ -128,11 +130,25 @@ export function Today() {
           </button>
         </div>
         <p className="mic-message" role="status">
-          {mic.message || (mic.status === "listening" ? listeningMessage : "")}
+          {mic.message || (mic.status === "listening"
+            ? listeningMessage
+            : mic.status === "starting" || mic.status === "reconnecting"
+              ? "Wait for Listening before speaking."
+              : "")}
         </p>
+        <label className="mx-auto mt-1 flex min-h-11 w-fit cursor-pointer items-center gap-2 text-sm text-muted has-disabled:cursor-default">
+          <input
+            className="size-4 accent-gold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold"
+            type="checkbox"
+            checked={boostQuietSpeech}
+            disabled={micOn || complete}
+            onChange={(event) => setBoostQuietSpeech(event.target.checked)}
+          />
+          Boost quiet speech
+        </label>
 
         {/* hallelujah manual button */}
-        <button
+        {/* <button
           className="outline-button tap-button"
           type="button"
           disabled={!progress || complete}
@@ -141,7 +157,7 @@ export function Today() {
           }}
         >
           Hallelujah!
-        </button>
+        </button> */}
         <div className="today-actions flex justify-center gap-3">
           <button
             className="outline-button"

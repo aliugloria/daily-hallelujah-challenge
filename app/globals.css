@@ -139,10 +139,11 @@ button:disabled {
 }
 
 .text-link {
-  display: inline-block;
+  width: fit;
+  /* display: inline-block; */
   color: var(--color-gold);
   font-weight: 750;
-  text-decoration: underline;
+  /* text-decoration: underline; */
   text-underline-offset: 2px;
 }
 
@@ -354,6 +355,8 @@ button:disabled {
 .calendar-layout {
   grid-template-columns: minmax(0, 2.38fr) minmax(0, 1fr);
   gap: 1.5rem;
+
+  margin-top: 5rem;
 }
 
 .month-bar {
@@ -464,6 +467,7 @@ button:disabled {
   }
 
   .calendar-layout {
+    margin-top: 3rem;
     grid-template-columns: minmax(0, 1fr);
   }
 

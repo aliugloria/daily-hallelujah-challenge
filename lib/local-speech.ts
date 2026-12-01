@@ -101,7 +101,7 @@ export function startLocalSpeech(callbacks: SpeechCallbacks): LocalSpeech {
       const resumed = context.resume();
       void resumed.catch(() => {});
       const microphone = await navigator.mediaDevices.getUserMedia({
-        audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
+        audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       });
       if (controller.signal.aborted) {
         microphone.getTracks().forEach((track) => track.stop());
@@ -146,10 +146,16 @@ export function startLocalSpeech(callbacks: SpeechCallbacks): LocalSpeech {
         channelCountMode: "explicit",
       });
       const engine = recognizer;
+      let receivedAudio = false;
       capture.port.onmessage = ({ data }) => {
         if (data instanceof Float32Array) {
           pendingChunks++;
           engine.acceptWaveformFloat(data, rate);
+          if (!receivedAudio && !stopping) {
+            receivedAudio = true;
+            clearTimeout(timer);
+            callbacks.onListening();
+          }
         } else if (data === "flushed") {
           flushing = true;
           engine.retrieveFinalResult();
@@ -160,7 +166,7 @@ export function startLocalSpeech(callbacks: SpeechCallbacks): LocalSpeech {
       source.connect(capture);
       capture.connect(context.destination);
       clearTimeout(timer);
-      callbacks.onListening();
+      timer = setTimeout(() => fail("audio-capture"), 3_000);
     } catch (error) {
       fail(microphoneError(error));
     }

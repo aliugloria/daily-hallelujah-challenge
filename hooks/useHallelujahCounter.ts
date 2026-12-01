@@ -24,6 +24,7 @@ function closeSession(session: Session | null) {
 
 function releaseNative(recognition: SpeechRecognizer) {
   recognition.onstart = null;
+  if ("onaudiostart" in recognition) recognition.onaudiostart = null;
   recognition.onend = null;
   recognition.onerror = null;
   recognition.onresult = null;
@@ -63,12 +64,16 @@ export function useHallelujahCounter(onCount: (count: number) => boolean) {
     session.stop();
   }
 
-  function start() {
+  function start(boostQuietSpeech = false) {
     if (sessionRef.current) return;
     const Recognition = speechRecognitionConstructor();
     const localAvailable = canUseLocalSpeech();
     if (!Recognition && !localAvailable) {
       setMessage(unsupported);
+      return;
+    }
+    if (boostQuietSpeech && !localAvailable) {
+      setMessage("Mic boost requires on-device audio support. Turn it off to use the browser’s voice recognition.");
       return;
     }
 
@@ -139,8 +144,11 @@ export function useHallelujahCounter(onCount: (count: number) => boolean) {
       recognition.interimResults = true;
       recognition.lang = "en-US";
 
-      recognition.onstart = () => setStatus(session.shouldRestart ? "listening" : "stopping");
+      const markListening = () => setStatus(session.shouldRestart ? "listening" : "stopping");
+      if ("onaudiostart" in recognition) recognition.onaudiostart = markListening;
+      else recognition.onstart = markListening;
       recognition.onresult = (event) => {
+        markListening();
         const { added, pending } = countSpeech(event);
         handleCount(added, pending);
       };
@@ -166,7 +174,7 @@ export function useHallelujahCounter(onCount: (count: number) => boolean) {
       }
     }
 
-    if (Recognition && !preferLocal.current) connectNative(Recognition);
+    if (Recognition && !preferLocal.current && !boostQuietSpeech) connectNative(Recognition);
     else connectLocal();
   }
 

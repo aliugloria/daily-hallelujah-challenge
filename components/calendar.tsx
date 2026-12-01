@@ -12,6 +12,7 @@ import {
   localDayKey,
 } from "../lib/progress";
 import { useProgress } from "../lib/progress-store";
+import { ChevronLeft } from "lucide-react";
 
 const weekdays = [
   "Monday",
@@ -84,8 +85,8 @@ export function Calendar() {
 
   return (
     <main className="calendar-page mx-auto w-full">
-      <Link className="text-link" href="/">
-        Back to today
+      <Link className="text-link flex items-center gap-3" href="/">
+       <ChevronLeft /> Back to today
       </Link>
 
 
@@ -171,7 +172,7 @@ export function Calendar() {
 
 
 
-        <aside className="total-card rounded-md bg-white/5 backdrop-blur-2xl " aria-label="Praise statistics">
+        <aside className="total-card rounded-xl bg-white/5 backdrop-blur-2xl " aria-label="Praise statistics">
           <dl className="grid gap-6">
             {stats.map(({ label, value }) => (
               <div key={label} className="grid">
@@ -183,7 +184,7 @@ export function Calendar() {
             ))}
           </dl>
           <p className="calendar-legend">
-            Gold days are complete. Missed a day? Just begin again.
+            Gold days are complete.  <br /> Missed a day? Just begin again.
           </p>
         </aside>
       </div>

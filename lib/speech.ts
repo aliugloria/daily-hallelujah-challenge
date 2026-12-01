@@ -45,6 +45,7 @@ export interface SpeechRecognizer {
   stop(): void;
   abort(): void;
   onstart: (() => void) | null;
+  onaudiostart?: (() => void) | null;
   onend: (() => void) | null;
   onresult: ((event: RecognitionEvent) => void) | null;
   onerror: ((event: { error: string }) => void) | null;
