@@ -1,4 +1,5 @@
 export const DAILY_GOAL = 100;
+
 export const STORAGE_KEY = "hallelujah-challenge:v1";
 
 type Day = { count: number; celebrated: boolean };

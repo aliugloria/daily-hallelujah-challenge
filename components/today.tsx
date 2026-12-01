@@ -1,5 +1,6 @@
 "use client";
 
+import { Check, ChevronDown, SlidersHorizontal } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
@@ -9,6 +10,8 @@ import { celebrateCounts } from "../lib/confetti";
 import { countOn, currentStreak, DAILY_GOAL } from "../lib/progress";
 import { changeToday, useProgress } from "../lib/progress-store";
 import { CelebrationSoundToggle } from "./celebration-sound-toggle";
+
+const showSpeechLog = process.env.NODE_ENV === "development";
 
 function MicrophoneIcon() {
   return (
@@ -33,7 +36,11 @@ export function Today() {
   const progress = useProgress();
   const router = useRouter();
   const dialog = useRef<HTMLDialogElement>(null);
-  const [boostQuietSpeech, setBoostQuietSpeech] = useState(false);
+  const speechLogDialog = useRef<HTMLDialogElement>(null);
+  const speechLogPanel = useRef<HTMLPreElement>(null);
+  const speechLog = useRef<string[]>([]);
+  const speechLogFrame = useRef<number | null>(null);
+  const [language, setLanguage] = useState("en-US");
   const count = progress ? countOn(progress.history, progress.today) : 0;
   const streak = progress ? currentStreak(progress.history, progress.today) : 0;
   const complete = count === DAILY_GOAL;
@@ -48,7 +55,37 @@ export function Today() {
     return reachedGoal;
   }
 
-  const mic = useHallelujahCounter(add);
+  const mic = useHallelujahCounter(add, showSpeechLog ? recordSpeechLog : undefined);
+  const visibleCount = Math.min(DAILY_GOAL, count + mic.pending);
+
+  function scheduleSpeechLogRender() {
+    if (!speechLogDialog.current?.open || speechLogFrame.current !== null) return;
+    speechLogFrame.current = requestAnimationFrame(() => {
+      speechLogFrame.current = null;
+      const panel = speechLogPanel.current;
+      if (!panel || !speechLogDialog.current?.open) return;
+      panel.textContent = speechLog.current.join("\n\n") || panel.dataset.empty || "";
+      panel.scrollTop = panel.scrollHeight;
+    });
+  }
+
+  function recordSpeechLog(entry: string) {
+    const log = speechLog.current;
+    const line = entry.slice(0, 2_000);
+    if (line === log.at(-1)) return;
+    if (log.length === 30) log.shift();
+    log.push(line);
+    scheduleSpeechLogRender();
+  }
+
+  function clearSpeechLog() {
+    speechLog.current = [];
+    scheduleSpeechLogRender();
+  }
+
+  useEffect(() => () => {
+    if (speechLogFrame.current !== null) cancelAnimationFrame(speechLogFrame.current);
+  }, []);
   useEffect(() => {
     stopCelebrationSound("completion");
     return () => {
@@ -63,10 +100,10 @@ export function Today() {
 
   const listeningMessage =
     mic.pending > 0
-      ? `Heard ${mic.pending} ${mic.pending === 1 ? "hallelujah" : "hallelujahs"}. Pause briefly to confirm.`
+      ? `Confirming ${mic.pending} ${mic.pending === 1 ? "hallelujah" : "hallelujahs"}…`
       : "Say “hallelujah” to count.";
   const micLabel = {
-    idle: "Start listening",
+    idle: mic.onDeviceStatus === "preparing" ? "Preparing on-device voice…" : "Start listening",
     starting: "Starting microphone…",
     listening: mic.local
       ? "Listening on device… tap to stop"
@@ -74,23 +111,25 @@ export function Today() {
     reconnecting: "Reconnecting… tap to stop",
     stopping: "Stopping microphone…",
   }[mic.status];
-  const boostMessage = {
+  const onDeviceMessage = {
     idle: "",
-    preparing: "Preparing on-device voice. First setup uses about 40 MB.",
-    ready: "On-device voice is ready for your next session.",
-    failed: "On-device voice setup failed. Toggle boost to retry.",
-    unsupported: "Boost is unavailable in this browser.",
-  }[mic.boostStatus];
+    preparing: "",
+    ready: "On-device voice is ready. Tap Start listening.",
+    failed: "On-device voice setup failed. Tap Start listening to retry.",
+    unsupported: "On-device voice is unavailable in this browser.",
+  }[mic.onDeviceStatus];
 
   function reset() {
     mic.cancel();
+    if (showSpeechLog) clearSpeechLog();
     changeToday("reset");
     dialog.current?.close();
   }
 
   function startListening() {
+    if (showSpeechLog) clearSpeechLog();
     setCelebrationSoundListening(true);
-    if (!mic.start(boostQuietSpeech)) setCelebrationSoundListening(false);
+    if (!mic.start(language)) setCelebrationSoundListening(false);
   }
 
   return (
@@ -126,11 +165,11 @@ export function Today() {
           aria-hidden="true"
           style={
             {
-              "--daily-progress": `${(count / DAILY_GOAL) * 100}%`,
+              "--daily-progress": `${(visibleCount / DAILY_GOAL) * 100}%`,
             } as CSSProperties
           }
         >
-          <span className="hero-number">{count}</span>/
+          <span className="hero-number">{visibleCount}</span>/
           <span className="goal">{DAILY_GOAL}</span>
         </div>
 
@@ -141,59 +180,81 @@ export function Today() {
           value={count}
         />
 
-        {/* <p className="remaining" aria-live="polite">
-          {complete ? "Today is complete." : `${DAILY_GOAL - count} to go.`}
-        </p> */}
+        <div className="today-controls">
+          {complete && !micOn ? (
+            <>
+              <p className="today-complete-label" role="status">
+                <Check size={18} aria-hidden="true" />
+                Today is complete
+              </p>
+              <Link className="primary-button mic-button" href="/complete/">
+                View celebration
+              </Link>
+            </>
+          ) : (
+            <>
+              <button
+                className="primary-button mic-button gap-2"
+                type="button"
+                disabled={!progress || mic.status === "stopping" || mic.onDeviceStatus === "preparing"}
+                onClick={micOn ? mic.stop : startListening}
+              >
+                {mic.status === "listening" ? (
+                  <span className="listening-dot" aria-hidden="true" />
+                ) : (
+                  <MicrophoneIcon />
+                )}
+                {micLabel}
+              </button>
+              <p className="mic-message" role="status">
+                {mic.message ||
+                  (mic.status === "listening"
+                    ? listeningMessage
+                    : mic.status === "starting" || mic.status === "reconnecting"
+                      ? "Wait for Listening before speaking."
+                      : onDeviceMessage)}
+              </p>
 
-        <p className="remaining" aria-live="polite">
-          {complete && "Today is complete."}
-        </p>
-
-        <div className="flex justify-center mt-5">
-          <button
-            className="primary-button mic-button gap-2"
-            type="button"
-            disabled={
-              !progress || mic.status === "stopping" || (complete && !micOn)
-            }
-            onClick={micOn ? mic.stop : startListening}
-          >
-            {mic.status === "listening" ? (
-              <span className="listening-dot" aria-hidden="true" />
-            ) : (
-              <MicrophoneIcon />
-            )}
-            {micLabel}
-          </button>
+              <details className="today-voice-settings">
+                <summary>
+                  <SlidersHorizontal size={16} aria-hidden="true" />
+                  Voice settings
+                  <ChevronDown className="today-settings-chevron" size={16} aria-hidden="true" />
+                </summary>
+                <div className="today-settings-fields">
+                  <label className="flex min-h-10 items-center gap-2">
+                    <input
+                      className="size-4 accent-gold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold"
+                      type="checkbox"
+                      checked={mic.useOnDeviceVoice}
+                      disabled={micOn || complete}
+                      onChange={(event) => mic.prepareOnDevice(event.target.checked)}
+                    />
+                    Try on-device voice
+                  </label>
+                  {!mic.useOnDeviceVoice && (
+                    <label className="flex flex-wrap items-center justify-between gap-2">
+                      Speech accent
+                      <select
+                        className="min-h-9 max-w-full rounded-lg border border-white/30 bg-slate-900 px-2 text-paper"
+                        value={language}
+                        disabled={micOn || complete}
+                        onChange={(event) => setLanguage(event.target.value)}
+                      >
+                        <option value="en-US">English (US)</option>
+                        <option value="en-NG">English (Nigeria)</option>
+                        <option value="en-GB">English (UK)</option>
+                      </select>
+                    </label>
+                  )}
+                </div>
+              </details>
+            </>
+          )}
         </div>
 
-        <p className="mic-message" role="status">
-          {mic.message ||
-            (mic.status === "listening"
-              ? listeningMessage
-              : mic.status === "starting" || mic.status === "reconnecting"
-                ? "Wait for Listening before speaking."
-                : "")}
-        </p>
-
-        <label className="mx-auto mt-1 flex min-h-11 w-fit cursor-pointer items-center gap-2 text-sm text-muted has-disabled:cursor-default">
-          <input
-            className="size-4 accent-gold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold"
-            type="checkbox"
-            checked={boostQuietSpeech}
-            disabled={micOn || complete}
-            onChange={(event) => {
-              const checked = event.target.checked;
-              setBoostQuietSpeech(checked);
-              mic.setBoost(checked);
-            }}
-          />
-          Boost quiet speech
-        </label>
-        {boostMessage && <p className="text-sm text-muted" role="status">{boostMessage}</p>}
-
         {/* hallelujah manual button */}
-        {/* <button
+         {/* <button
           className="outline-button tap-button"
           type="button"
           disabled={!progress || complete}
@@ -202,10 +263,12 @@ export function Today() {
           }}
         >
           Hallelujah!
-        </button> */}
-        <div className="today-actions flex justify-center gap-3">
+        </button>  */}
+
+
+        <div className="today-actions">
           <button
-            className="outline-button"
+            className="today-action"
             type="button"
             disabled={!count}
             onClick={() => changeToday(-1)}
@@ -213,7 +276,7 @@ export function Today() {
             Undo
           </button>
           <button
-            className="outline-button"
+            className="today-action"
             type="button"
             disabled={!count}
             onClick={() => dialog.current?.showModal()}
@@ -221,7 +284,46 @@ export function Today() {
             Reset
           </button>
         </div>
+        {showSpeechLog && (
+          <button
+            className="rounded-full px-4 py-2 text-xs text-muted underline underline-offset-4 hover:text-paper"
+            type="button"
+            aria-haspopup="dialog"
+            onClick={() => {
+              speechLogDialog.current?.showModal();
+              scheduleSpeechLogRender();
+            }}
+          >
+            What the browser heard
+          </button>
+        )}
       </main>
+      {showSpeechLog && (
+        <dialog
+          ref={speechLogDialog}
+          data-speech-log
+          className="fixed inset-y-0 right-0 left-auto m-0 h-dvh max-h-none w-full max-w-md border-l border-white/20 bg-slate-950 p-0 text-paper shadow-xl backdrop:bg-black/50"
+          aria-labelledby="speech-log-title"
+        >
+          <div className="flex h-full min-h-0 flex-col gap-4 p-5 sm:p-6">
+            <div className="flex items-center justify-between gap-3">
+              <h2 id="speech-log-title" className="text-lg font-semibold">What the browser heard</h2>
+              <form method="dialog">
+                <button className="outline-button" type="submit">Close</button>
+              </form>
+            </div>
+            <pre
+              ref={speechLogPanel}
+              className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap break-words rounded-xl border border-white/20 bg-slate-900 p-3 text-sm text-paper"
+              tabIndex={0}
+              aria-label="Browser transcript"
+              data-empty={mic.local
+                ? "On-device voice detects keywords directly. Browser voice provides the transcript."
+                : "Start listening with browser voice to see the transcript here."}
+            />
+          </div>
+        </dialog>
+      )}
       <dialog
         className="reset-dialog"
         ref={dialog}

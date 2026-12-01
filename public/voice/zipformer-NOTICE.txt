@@ -1,0 +1,12 @@
+English Zipformer keyword-spotting model released by the Sherpa-ONNX / icefall project.
+The model is licensed under the Apache License, Version 2.0 (see LICENSE.txt).
+
+Source archive:
+https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01.tar.bz2
+Archive SHA-256: f170013b4716e41b62b9bfd809687c207cef798ef9bc6534d524e17af9b6561a
+
+The model pack concatenates the upstream INT8 encoder, decoder, and joiner, plus
+tokens.txt without changing their contents. Offsets are in lib/keyword-model-metadata.json.
+
+Sherpaw's WebAssembly runtime is provided by @sherpaw/kws.
+https://github.com/moeru-ai/sherpaw (Apache-2.0)

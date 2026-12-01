@@ -1,60 +1,54 @@
 "use client";
 
-import type { Model } from "vosk-browser/dist/model";
-import type { ModelMessage } from "vosk-browser/dist/interfaces";
+import type { KeywordSpotter } from "@sherpaw/kws";
+import { hallelujahKeywords, keywordSearchPaths } from "./hallelujah-keywords";
+import metadata from "./keyword-model-metadata.json";
 
-const modelPath = "/voice/vosk-model-small-en-us-0.15.tar.gz";
-let model: Model | undefined;
-let preparation: { controller: AbortController; result: Promise<Model> } | undefined;
+let model: KeywordSpotter | undefined;
+let preparation: { controller: AbortController; result: Promise<KeywordSpotter> } | undefined;
 
 export function preparedLocalSpeechModel() {
-  return model?.ready ? model : undefined;
+  return model;
 }
 
 export function discardLocalSpeechModel() {
   preparation?.controller.abort();
   preparation = undefined;
-  model?.terminate();
+  model?.dispose();
   model = undefined;
 }
 
-export function prepareLocalSpeechModel(): Promise<Model> {
-  const ready = preparedLocalSpeechModel();
-  if (ready) return Promise.resolve(ready);
+export function prepareLocalSpeechModel(): Promise<KeywordSpotter> {
+  if (model) return Promise.resolve(model);
   if (preparation) return preparation.result;
 
   const controller = new AbortController();
   const { signal } = controller;
   const timer = setTimeout(() => controller.abort(new DOMException("Voice model setup timed out", "TimeoutError")), 60_000);
   const result = (async () => {
-    const { Model } = await import("vosk-browser");
-    signal.throwIfAborted();
-    const loadingModel = new Model(modelPath, -1);
-    // Vosk 0.0.8's terminate message assumes its model has already finished loading.
-    const worker = (loadingModel as unknown as { worker?: Worker }).worker;
-    try {
-      await new Promise<void>((resolve, reject) => {
-        const fail = () => reject(new Error("Voice model could not be loaded"));
-        loadingModel.addEventListener("load", (event) => {
-          const message = (event as CustomEvent<ModelMessage>).detail;
-          if (message.event === "load" && message.result) resolve();
-          else fail();
-        }, { once: true, signal });
-        loadingModel.addEventListener("error", fail, { once: true, signal });
-        worker?.addEventListener("error", fail, { once: true, signal });
-        signal.addEventListener("abort", () => reject(signal.reason), { once: true });
-      });
+    const [{ createKeywordSpotter }, response] = await Promise.all([
+      import("@sherpaw/kws"),
+      fetch("/voice/zipformer-en.data", { signal }),
+    ]);
+    if (!response.ok) throw new Error("Could not download the voice model");
+    const data = await response.arrayBuffer();
+    const spotter = await createKeywordSpotter({
+      model: { data, metadata },
+      keywords: hallelujahKeywords,
+      maxActivePaths: keywordSearchPaths,
+      signal,
+    });
+    if (signal.aborted) {
+      spotter.dispose();
       signal.throwIfAborted();
-      model = loadingModel;
-      return loadingModel;
-    } catch (error) {
-      if (worker) worker.terminate();
-      else loadingModel.terminate();
-      throw error;
     }
-  })().finally(() => {
-    clearTimeout(timer);
+    model = spotter;
+    return spotter;
+  })().catch((error) => {
     controller.abort();
+    throw error;
+  }).finally(() => {
+    clearTimeout(timer);
     if (preparation?.controller === controller) preparation = undefined;
   });
   preparation = { controller, result };

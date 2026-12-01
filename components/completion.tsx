@@ -1,9 +1,15 @@
 "use client";
 
+import { ArrowRight, Check, ChevronLeft, Flame } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef } from "react";
-import { playCelebrationSound, playQueuedVictorySound, stopCelebrationSound, useCelebrationSound } from "../lib/celebration-sound";
+import {
+  playCelebrationSound,
+  playQueuedVictorySound,
+  stopCelebrationSound,
+  useCelebrationSound,
+} from "../lib/celebration-sound";
 import { startFallingConfetti } from "../lib/confetti";
 import { countOn, currentStreak, DAILY_GOAL } from "../lib/progress";
 import { useProgress } from "../lib/progress-store";
@@ -16,7 +22,9 @@ export function Completion() {
   const confettiCanvas = useRef<HTMLCanvasElement>(null);
   const ready = progress !== null;
   const today = progress?.today;
-  const complete = progress !== null && countOn(progress.history, progress.today) === DAILY_GOAL;
+  const complete =
+    progress !== null &&
+    countOn(progress.history, progress.today) === DAILY_GOAL;
   const streak = progress ? currentStreak(progress.history, progress.today) : 0;
 
   useEffect(() => {
@@ -28,28 +36,67 @@ export function Completion() {
     }
 
     if (today) playQueuedVictorySound(today);
-    if (confettiCanvas.current) return startFallingConfetti(confettiCanvas.current);
+    if (confettiCanvas.current)
+      return startFallingConfetti(confettiCanvas.current);
   }, [ready, complete, today, router]);
 
   if (!complete) return null;
 
   return (
-    <main className="completion-content mx-auto flex flex-col items-center text-center">
-      <canvas ref={confettiCanvas} aria-hidden="true" className="pointer-events-none fixed inset-0 z-10 h-full w-full" />
-      <div className="mb-4 self-end sm:absolute sm:right-8 sm:top-8">
-        <CelebrationSoundToggle victory />
+    <main className="completion-content">
+      <canvas
+        ref={confettiCanvas}
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 z-10 h-full w-full"
+      />
+      <div className="completion-panel">
+        <div className="completion-toolbar">
+          <p className="completion-status">
+            <Check size={16} aria-hidden="true" />
+            Today is complete
+          </p>
+          <CelebrationSoundToggle victory />
+        </div>
+
+        <div className="completion-medal">
+          <span className="completion-number">{DAILY_GOAL}</span>
+          <span>hallelujahs today</span>
+        </div>
+
+        <h1>Hallelujah!</h1>
+        <p className="completion-streak">
+          <Flame size={18} aria-hidden="true" />
+          {streak} {streak === 1 ? "day" : "days"} in a row
+        </p>
+
+        <div className="completion-actions">
+          {playbackBlocked && (
+            <button
+              className="outline-button"
+              type="button"
+              onClick={() => playCelebrationSound("completion")}
+            >
+              Play celebration sound
+            </button>
+          )}
+          <Link
+            className="primary-button"
+            href="/calendar/"
+            onNavigate={() => stopCelebrationSound()}
+          >
+            See my calendar
+            <ArrowRight size={18} aria-hidden="true" />
+          </Link>
+          <Link
+            className="text-link"
+            href="/"
+            onNavigate={() => stopCelebrationSound()}
+          >
+            <ChevronLeft size={16} aria-hidden="true" />
+            Back to today
+          </Link>
+        </div>
       </div>
-      <span className="pill">Today is complete</span>
-      <div className="hero-number" aria-hidden="true">{DAILY_GOAL}</div>
-      <h1>Hallelujah!</h1>
-      <p>{DAILY_GOAL} hallelujahs today. {streak} {streak === 1 ? "day" : "days"} in a row. See you tomorrow.</p>
-      {playbackBlocked && (
-        <button className="outline-button mb-4" type="button" onClick={() => playCelebrationSound("completion")}>
-          Play celebration sound
-        </button>
-      )}
-      <Link className="primary-button" href="/calendar/" onNavigate={() => stopCelebrationSound()}>See my calendar</Link>
-      <Link className="text-link" href="/" onNavigate={() => stopCelebrationSound()}>Back to today</Link>
     </main>
   );
 }

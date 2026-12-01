@@ -11,6 +11,36 @@ test("matches the allowed spellings as whole words, case-insensitively", () => {
   assert.equal(countHallelujahs(""), 0);
 });
 
+test("counts split spellings and back-to-back words in a single transcript", () => {
+  assert.equal(countHallelujahs("Halle lujah, aleluya, HALLELUJAHHH, hallelujahhallelujah"), 5);
+  assert.equal(countHallelujahs("hallelujah".repeat(100)), 100);
+  assert.equal(countHallelujahs("prehallelujahhallelujah hallelujahalleluia2"), 0);
+});
+
+test("uses the strongest alternative once while moving interim counts into the final total", () => {
+  const count = createSpeechCounter();
+  const alternative = (isFinal: boolean) => ({
+    0: { transcript: "hello Leah" },
+    1: { transcript: "hallelujah alleluia" },
+    2: { transcript: "hallelujah" },
+    length: 3,
+    isFinal,
+  });
+  assert.deepEqual(count({ resultIndex: 0, results: [alternative(false)] }), { added: 0, pending: 2 });
+  assert.deepEqual(count({ resultIndex: 0, results: [alternative(true)] }), { added: 2, pending: 0 });
+  assert.deepEqual(count({ resultIndex: 0, results: [alternative(true)] }), { added: 0, pending: 0 });
+});
+
+test("deduplicates growing Android results and preserves separate identical results", () => {
+  const count = createSpeechCounter({ cumulative: true });
+  const first = segment("hallelujah", true);
+  const second = segment("hallelujah hallelujah", true);
+  assert.deepEqual(count({ resultIndex: 0, results: [first] }), { added: 1, pending: 0 });
+  assert.deepEqual(count({ resultIndex: 1, results: [first, { ...second, isFinal: false }] }), { added: 0, pending: 1 });
+  assert.deepEqual(count({ resultIndex: 1, results: [first, second] }), { added: 1, pending: 0 });
+  assert.deepEqual(count({ resultIndex: 2, results: [first, second, second] }), { added: 2, pending: 0 });
+});
+
 test("commits a revised interim transcript once, even if the final event is repeated", () => {
   const count = createSpeechCounter();
   assert.deepEqual(count({ resultIndex: 0, results: [segment("hallelujah hallelujah")] }), {

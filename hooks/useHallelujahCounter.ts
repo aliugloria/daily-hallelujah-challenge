@@ -3,10 +3,10 @@
 import { useEffect, useRef, useState } from "react";
 import { canUseLocalSpeech, startLocalSpeech, type LocalSpeech } from "../lib/local-speech";
 import { discardLocalSpeechModel, preparedLocalSpeechModel, prepareLocalSpeechModel } from "../lib/local-speech-model";
-import { countHallelujahs, createSpeechCounter, speechRecognitionConstructor, type SpeechRecognizer } from "../lib/speech";
+import { createSpeechCounter, speechRecognitionConstructor, type SpeechRecognizer } from "../lib/speech";
 
 type MicStatus = "idle" | "starting" | "listening" | "reconnecting" | "stopping";
-type BoostStatus = "idle" | "preparing" | "ready" | "failed" | "unsupported";
+type OnDeviceStatus = "idle" | "preparing" | "ready" | "failed" | "unsupported";
 type Session = {
   stop?: () => void;
   abort?: () => void;
@@ -34,47 +34,52 @@ function releaseNative(recognition: SpeechRecognizer) {
   recognition.abort();
 }
 
-export function useHallelujahCounter(onCount: (count: number) => boolean) {
+export function useHallelujahCounter(
+  onCount: (count: number) => boolean,
+  onBrowserSpeechLog?: (entry: string) => void,
+) {
   const sessionRef = useRef<Session | null>(null);
-  const boostRequest = useRef<ReturnType<typeof prepareLocalSpeechModel> | null>(null);
+  const modelRequest = useRef<ReturnType<typeof prepareLocalSpeechModel> | null>(null);
   const [status, setStatus] = useState<MicStatus>("idle");
   const [message, setMessage] = useState("");
   const [pending, setPending] = useState(0);
   const [local, setLocal] = useState(false);
-  const [boostStatus, setBoostStatus] = useState<BoostStatus>("idle");
+  const [useOnDeviceVoice, setUseOnDeviceVoice] = useState(false);
+  const [onDeviceStatus, setOnDeviceStatus] = useState<OnDeviceStatus>("idle");
 
   useEffect(() => () => {
     closeSession(sessionRef.current);
     sessionRef.current = null;
-    boostRequest.current = null;
+    modelRequest.current = null;
     discardLocalSpeechModel();
   }, []);
 
-  function setBoost(enabled: boolean) {
+  function prepareOnDevice(enabled: boolean) {
+    setUseOnDeviceVoice(enabled);
     if (!enabled) {
-      boostRequest.current = null;
+      modelRequest.current = null;
       discardLocalSpeechModel();
-      setBoostStatus("idle");
+      setOnDeviceStatus("idle");
       return;
     }
     if (!canUseLocalSpeech()) {
-      setBoostStatus("unsupported");
+      setOnDeviceStatus("unsupported");
       return;
     }
     const request = prepareLocalSpeechModel();
-    if (boostRequest.current === request) return;
-    boostRequest.current = request;
-    setBoostStatus("preparing");
+    if (modelRequest.current === request) return;
+    modelRequest.current = request;
+    setOnDeviceStatus("preparing");
     void request.then(
       () => {
-        if (boostRequest.current !== request) return;
-        boostRequest.current = null;
-        setBoostStatus("ready");
+        if (modelRequest.current !== request) return;
+        modelRequest.current = null;
+        setOnDeviceStatus("ready");
       },
       () => {
-        if (boostRequest.current !== request) return;
-        boostRequest.current = null;
-        setBoostStatus("failed");
+        if (modelRequest.current !== request) return;
+        modelRequest.current = null;
+        setOnDeviceStatus("failed");
       },
     );
   }
@@ -100,7 +105,7 @@ export function useHallelujahCounter(onCount: (count: number) => boolean) {
     session.stop();
   }
 
-  function start(boostQuietSpeech = false) {
+  function start(language = "en-US") {
     if (sessionRef.current) return true;
     const Recognition = speechRecognitionConstructor();
     const localAvailable = canUseLocalSpeech();
@@ -108,14 +113,16 @@ export function useHallelujahCounter(onCount: (count: number) => boolean) {
       setMessage(unsupported);
       return false;
     }
-    const model = localAvailable ? preparedLocalSpeechModel() : undefined;
-    if (!Recognition && !model) {
+    const prefersLocal = localAvailable && (useOnDeviceVoice || !Recognition);
+    const model = prefersLocal ? preparedLocalSpeechModel() : undefined;
+    if (prefersLocal && !model) {
       setMessage("");
-      setBoost(true);
+      prepareOnDevice(true);
       return false;
     }
 
     const session: Session = { shouldRestart: true };
+    let networkFailures = 0;
     sessionRef.current = session;
     setMessage("");
     setStatus("starting");
@@ -125,17 +132,21 @@ export function useHallelujahCounter(onCount: (count: number) => boolean) {
       if (error === "not-allowed" || error === "service-not-allowed") explanation = micDenied;
       else if (error === "audio-capture") explanation = noMic;
       else if (error === "network" || error === "language-not-supported") {
-        explanation = localAvailable
-          ? "Browser voice lost its connection. Tap Start listening to retry, or use Boost quiet speech for on-device voice."
-          : "Browser voice lost its connection. Tap Start listening to retry.";
+        if (localAvailable && session.shouldRestart) {
+          cancel();
+          setMessage("");
+          prepareOnDevice(true);
+          return;
+        }
+        explanation = "Browser speech recognition is unavailable. Tap Start listening to retry.";
       } else if (error === "audio-suspended") {
         explanation = "Your browser paused microphone audio. Tap Start listening to resume on-device voice.";
-      } else if (error === "local-failed") {
+      } else if (error === "local-lagging" || error === "local-failed") {
         discardLocalSpeechModel();
-        setBoostStatus("failed");
-        explanation = Recognition
-          ? "On-device voice couldn’t start. Tap Start listening to use browser voice."
-          : "On-device voice couldn’t start. Tap Start listening to try setting it up again.";
+        setOnDeviceStatus("failed");
+        explanation = error === "local-lagging"
+          ? "On-device voice couldn’t keep up. Tap Start listening to retry."
+          : "On-device voice couldn’t start. Tap Start listening to retry.";
       }
       cancel();
       setMessage(explanation);
@@ -146,7 +157,7 @@ export function useHallelujahCounter(onCount: (count: number) => boolean) {
       if (added && onCount(added)) stop();
     }
 
-    function reconnect(connect: () => void) {
+    function reconnect(connect: () => void, delay = 300) {
       session.abort = undefined;
       session.stop = undefined;
       setPending(0);
@@ -155,7 +166,7 @@ export function useHallelujahCounter(onCount: (count: number) => boolean) {
         return;
       }
       setStatus("reconnecting");
-      session.restart = setTimeout(connect, 300);
+      session.restart = setTimeout(connect, delay);
     }
 
     function connectLocal(readyModel: NonNullable<typeof model>) {
@@ -165,10 +176,7 @@ export function useHallelujahCounter(onCount: (count: number) => boolean) {
           setMessage("");
           setStatus("listening");
         },
-        onTranscript: (transcript, isFinal) => {
-          const matches = countHallelujahs(transcript);
-          handleCount(isFinal ? matches : 0, isFinal ? 0 : matches);
-        },
+        onCount: (count) => handleCount(count, 0),
         onEnd: () => reconnect(() => connectLocal(readyModel)),
         onError: report,
       });
@@ -179,7 +187,7 @@ export function useHallelujahCounter(onCount: (count: number) => boolean) {
     function connectNative(Recognition: new () => SpeechRecognizer) {
       setLocal(false);
       const recognition = new Recognition();
-      const countSpeech = createSpeechCounter();
+      const countSpeech = createSpeechCounter({ cumulative: /android/i.test(navigator.userAgent) });
       let audioEnded = false;
       let endTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -208,18 +216,32 @@ export function useHallelujahCounter(onCount: (count: number) => boolean) {
       session.abort = release;
       recognition.continuous = true;
       recognition.interimResults = true;
-      recognition.lang = "en-US";
+      recognition.maxAlternatives = 5;
+      recognition.lang = language;
 
       const markListening = () => setStatus(session.shouldRestart ? "listening" : "stopping");
       if ("onaudiostart" in recognition) recognition.onaudiostart = markListening;
       else recognition.onstart = markListening;
       if ("onaudioend" in recognition) recognition.onaudioend = waitForEnd;
       recognition.onresult = (event) => {
+        networkFailures = 0;
         if (!audioEnded) markListening();
         const { added, pending } = countSpeech(event);
         handleCount(added, pending);
+        if (onBrowserSpeechLog) {
+          const heard = Array.from(event.results, (result) =>
+            `[${result.isFinal ? "final" : "interim"}] ${result[0]?.transcript.trim() ?? ""}`,
+          ).join(" | ");
+          onBrowserSpeechLog(`+${added} confirmed · ${pending} pending\n${heard}`);
+        }
       };
       recognition.onerror = ({ error }) => {
+        onBrowserSpeechLog?.(`Browser speech error: ${error}`);
+        if (error === "network" && session.shouldRestart && networkFailures++ === 0) {
+          release();
+          reconnect(() => connectNative(Recognition), 1_000);
+          return;
+        }
         if (error === "no-speech" || error === "aborted") {
           waitForEnd();
           return;
@@ -237,10 +259,10 @@ export function useHallelujahCounter(onCount: (count: number) => boolean) {
       }
     }
 
-    if (model && (boostQuietSpeech || !Recognition)) connectLocal(model);
+    if (model) connectLocal(model);
     else if (Recognition) connectNative(Recognition);
     return sessionRef.current === session;
   }
 
-  return { status, message, pending, local, boostStatus, setBoost, start, stop, cancel };
+  return { status, message, pending, local, useOnDeviceVoice, onDeviceStatus, prepareOnDevice, start, stop, cancel };
 }

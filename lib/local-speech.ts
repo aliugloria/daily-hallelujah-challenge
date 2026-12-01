@@ -1,6 +1,6 @@
 "use client";
 
-import type { KaldiRecognizer, Model } from "vosk-browser/dist/model";
+import type { KeywordSpotter } from "@sherpaw/kws";
 
 export type LocalSpeech = {
   stop(): void;
@@ -9,7 +9,7 @@ export type LocalSpeech = {
 
 type SpeechCallbacks = {
   onListening(): void;
-  onTranscript(transcript: string, isFinal: boolean): void;
+  onCount(count: number): void;
   onError(error: string): void;
   onEnd(): void;
 };
@@ -28,17 +28,18 @@ function microphoneError(error: unknown) {
   return "local-failed";
 }
 
-export function startLocalSpeech(model: Model, callbacks: SpeechCallbacks): LocalSpeech {
+export function startLocalSpeech(model: KeywordSpotter, callbacks: SpeechCallbacks): LocalSpeech {
   const controller = new AbortController();
   let stream: MediaStream | undefined;
   let context: AudioContext | undefined;
   let source: MediaStreamAudioSourceNode | undefined;
   let capture: AudioWorkletNode | undefined;
-  let recognizer: KaldiRecognizer | undefined;
   let timer: ReturnType<typeof setTimeout>;
   let audioTimer: ReturnType<typeof setTimeout>;
   let receivedAudio = false;
-  let pendingChunks = 0;
+  const queuedAudio: Float32Array[] = [];
+  let queuedSamples = 0;
+  let processing = false;
   let flushing = false;
   let stopping = false;
 
@@ -52,7 +53,7 @@ export function startLocalSpeech(model: Model, callbacks: SpeechCallbacks): Loca
     source?.disconnect();
     stream?.getTracks().forEach((track) => track.stop());
     if (context) void context.close().catch(() => {});
-    recognizer?.remove();
+    queuedAudio.length = 0;
   }
 
   function end() {
@@ -72,7 +73,7 @@ export function startLocalSpeech(model: Model, callbacks: SpeechCallbacks): Loca
     stopping = true;
     stream?.getTracks().forEach((track) => track.stop());
     clearTimeout(timer);
-    if (!capture || !recognizer) {
+    if (!capture) {
       end();
       return;
     }
@@ -87,29 +88,39 @@ export function startLocalSpeech(model: Model, callbacks: SpeechCallbacks): Loca
     callbacks.onListening();
   }
 
-  function sendToRecognizer(engine: KaldiRecognizer, samples: Float32Array, rate: number) {
-    pendingChunks++;
-    engine.acceptWaveformFloat(samples, rate);
+  function queueSamples(samples: Float32Array, rate: number) {
+    queuedAudio.push(samples);
+    queuedSamples += samples.length;
+    if (queuedSamples > rate * 2) {
+      fail("local-lagging");
+      return;
+    }
+    void drainAudio(rate);
   }
 
-  function connectRecognizer(rate: number) {
-    model.addEventListener("error", () => fail("local-failed"), { signal: controller.signal });
-    const engine = new model.KaldiRecognizer(rate);
-    engine.on("partialresult", (message) => {
-      pendingChunks--;
-      if (!stopping && message.event === "partialresult") {
-        callbacks.onTranscript(message.result.partial, false);
-      }
-    });
-    engine.on("result", (message) => {
-      const flushed = flushing && pendingChunks === 0;
-      if (!flushed) pendingChunks--;
-      if (message.event === "result") callbacks.onTranscript(message.result.text, true);
-      if (flushed) end();
-    });
-    engine.on("error", () => fail("local-failed"));
+  async function drainAudio(rate: number) {
+    if (processing || controller.signal.aborted) return;
+    processing = true;
+    try {
+      while (queuedSamples && !controller.signal.aborted) {
+        const samples = new Float32Array(queuedSamples);
+        let offset = 0;
+        for (const chunk of queuedAudio) {
+          samples.set(chunk, offset);
+          offset += chunk.length;
+        }
+        queuedAudio.length = 0;
+        queuedSamples = 0;
 
-    recognizer = engine;
+        const detections = await model.processAudio(samples, rate);
+        if (!controller.signal.aborted && detections.length) callbacks.onCount(detections.length);
+      }
+      if (flushing) end();
+    } catch {
+      fail("local-failed");
+    } finally {
+      processing = false;
+    }
   }
 
   async function startCapture(audioContext: AudioContext, microphone: MediaStream, resumed: Promise<void>) {
@@ -127,15 +138,16 @@ export function startLocalSpeech(model: Model, callbacks: SpeechCallbacks): Loca
     });
     capture.port.onmessage = ({ data }) => {
       if (data instanceof Float32Array) {
-        if (recognizer) sendToRecognizer(recognizer, data, rate);
         if (!receivedAudio && !stopping) {
           receivedAudio = true;
           clearTimeout(audioTimer);
           markReady();
         }
-      } else if (data === "flushed" && recognizer) {
+        queueSamples(data, rate);
+      } else if (data === "flushed") {
         flushing = true;
-        recognizer.retrieveFinalResult();
+        // Let the streaming model finish decoding the final syllable.
+        queueSamples(new Float32Array(Math.ceil(rate * 0.5)), rate);
       }
     };
     capture.onprocessorerror = () => fail("local-failed");
@@ -162,7 +174,8 @@ export function startLocalSpeech(model: Model, callbacks: SpeechCallbacks): Loca
       stream = microphone;
       stream.getAudioTracks().forEach((track) => track.addEventListener("ended", end, { once: true }));
 
-      connectRecognizer(context.sampleRate);
+      await model.reset();
+      if (controller.signal.aborted) return;
       await startCapture(context, microphone, resumed);
     } catch (error) {
       fail(microphoneError(error));

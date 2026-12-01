@@ -43,11 +43,11 @@ export function startFallingConfetti(canvas: HTMLCanvasElement) {
   }
 
   scatter(9, true);
-  const interval = window.setInterval(() => scatter(3), 310);
-  const timeout = window.setTimeout(() => window.clearInterval(interval), 3_800);
+  const interval = window.setInterval(() => {
+    if (!document.hidden && !motion.matches) scatter(3);
+  }, 310);
   return () => {
     window.clearInterval(interval);
-    window.clearTimeout(timeout);
     fire.reset();
   };
 }
