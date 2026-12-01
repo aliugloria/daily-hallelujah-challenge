@@ -68,13 +68,19 @@ export function Today() {
   const micLabel = {
     idle: "Start listening",
     starting: "Starting microphone…",
-    loading: "Setting up voice… tap to stop",
     listening: mic.local
       ? "Listening on device… tap to stop"
       : "Listening… tap to stop",
     reconnecting: "Reconnecting… tap to stop",
     stopping: "Stopping microphone…",
   }[mic.status];
+  const boostMessage = {
+    idle: "",
+    preparing: "Preparing on-device voice. First setup uses about 40 MB.",
+    ready: "On-device voice is ready for your next session.",
+    failed: "On-device voice setup failed. Toggle boost to retry.",
+    unsupported: "Boost is unavailable in this browser.",
+  }[mic.boostStatus];
 
   function reset() {
     mic.cancel();
@@ -176,10 +182,15 @@ export function Today() {
             type="checkbox"
             checked={boostQuietSpeech}
             disabled={micOn || complete}
-            onChange={(event) => setBoostQuietSpeech(event.target.checked)}
+            onChange={(event) => {
+              const checked = event.target.checked;
+              setBoostQuietSpeech(checked);
+              mic.setBoost(checked);
+            }}
           />
           Boost quiet speech
         </label>
+        {boostMessage && <p className="text-sm text-muted" role="status">{boostMessage}</p>}
 
         {/* hallelujah manual button */}
         {/* <button

@@ -2,16 +2,12 @@
 
 import type { KaldiRecognizer, Model } from "vosk-browser/dist/model";
 
-const modelPath = "/voice/vosk-model-small-en-us-0.15.tar.gz";
-const startupBufferSeconds = 8;
-
 export type LocalSpeech = {
   stop(): void;
   abort(): void;
 };
 
 type SpeechCallbacks = {
-  onPreparing(): void;
   onListening(): void;
   onTranscript(transcript: string, isFinal: boolean): void;
   onError(error: string): void;
@@ -24,17 +20,6 @@ export function canUseLocalSpeech() {
     typeof Worker === "function" && typeof WebAssembly === "object";
 }
 
-function waitForModel(model: Model, signal: AbortSignal) {
-  return new Promise<void>((resolve, reject) => {
-    model.on("load", (message) => {
-      if (message.event === "load" && message.result) resolve();
-      else reject(new Error("Voice model could not be loaded"));
-    });
-    model.on("error", () => reject(new Error("Voice model could not be loaded")));
-    signal.addEventListener("abort", () => reject(signal.reason), { once: true });
-  });
-}
-
 function microphoneError(error: unknown) {
   if (error instanceof DOMException) {
     if (error.name === "NotAllowedError" || error.name === "SecurityError") return "not-allowed";
@@ -43,18 +28,15 @@ function microphoneError(error: unknown) {
   return "local-failed";
 }
 
-export function startLocalSpeech(callbacks: SpeechCallbacks): LocalSpeech {
+export function startLocalSpeech(model: Model, callbacks: SpeechCallbacks): LocalSpeech {
   const controller = new AbortController();
   let stream: MediaStream | undefined;
   let context: AudioContext | undefined;
   let source: MediaStreamAudioSourceNode | undefined;
   let capture: AudioWorkletNode | undefined;
-  let model: Model | undefined;
   let recognizer: KaldiRecognizer | undefined;
   let timer: ReturnType<typeof setTimeout>;
   let audioTimer: ReturnType<typeof setTimeout>;
-  const startupAudio: Float32Array[] = [];
-  let bufferedSamples = 0;
   let receivedAudio = false;
   let pendingChunks = 0;
   let flushing = false;
@@ -65,13 +47,12 @@ export function startLocalSpeech(callbacks: SpeechCallbacks): LocalSpeech {
     controller.abort();
     clearTimeout(timer);
     clearTimeout(audioTimer);
-    startupAudio.length = 0;
     capture?.disconnect();
     capture?.port.close();
     source?.disconnect();
     stream?.getTracks().forEach((track) => track.stop());
     if (context) void context.close().catch(() => {});
-    model?.terminate();
+    recognizer?.remove();
   }
 
   function end() {
@@ -111,14 +92,8 @@ export function startLocalSpeech(callbacks: SpeechCallbacks): LocalSpeech {
     engine.acceptWaveformFloat(samples, rate);
   }
 
-  async function loadRecognizer(rate: number) {
-    const { Model } = await import("vosk-browser");
-    if (controller.signal.aborted) return;
-    model = new Model(modelPath, -1);
-    await waitForModel(model, controller.signal);
-    if (controller.signal.aborted) return;
-
-    model.on("error", () => fail("local-failed"));
+  function connectRecognizer(rate: number) {
+    model.addEventListener("error", () => fail("local-failed"), { signal: controller.signal });
     const engine = new model.KaldiRecognizer(rate);
     engine.on("partialresult", (message) => {
       pendingChunks--;
@@ -135,10 +110,6 @@ export function startLocalSpeech(callbacks: SpeechCallbacks): LocalSpeech {
     engine.on("error", () => fail("local-failed"));
 
     recognizer = engine;
-    for (const samples of startupAudio) sendToRecognizer(engine, samples, rate);
-    startupAudio.length = 0;
-    bufferedSamples = 0;
-    if (receivedAudio) markReady();
   }
 
   async function startCapture(audioContext: AudioContext, microphone: MediaStream, resumed: Promise<void>) {
@@ -156,21 +127,11 @@ export function startLocalSpeech(callbacks: SpeechCallbacks): LocalSpeech {
     });
     capture.port.onmessage = ({ data }) => {
       if (data instanceof Float32Array) {
-        if (recognizer) {
-          sendToRecognizer(recognizer, data, rate);
-        } else {
-          // Keep recent audio through cold starts without buffering indefinitely.
-          startupAudio.push(data);
-          bufferedSamples += data.length;
-          while (bufferedSamples > rate * startupBufferSeconds) {
-            bufferedSamples -= startupAudio.shift()!.length;
-          }
-        }
+        if (recognizer) sendToRecognizer(recognizer, data, rate);
         if (!receivedAudio && !stopping) {
           receivedAudio = true;
           clearTimeout(audioTimer);
-          if (recognizer) markReady();
-          else callbacks.onPreparing();
+          markReady();
         }
       } else if (data === "flushed" && recognizer) {
         flushing = true;
@@ -188,7 +149,7 @@ export function startLocalSpeech(callbacks: SpeechCallbacks): LocalSpeech {
     timer = setTimeout(() => fail("local-failed"), 60_000);
     try {
       context = new AudioContext();
-      // Resume during the start gesture, before model loading or a permission prompt.
+      // Resume during the start gesture, before the permission prompt.
       const resumed = context.resume();
       void resumed.catch(() => {});
       const microphone = await navigator.mediaDevices.getUserMedia({
@@ -201,10 +162,8 @@ export function startLocalSpeech(callbacks: SpeechCallbacks): LocalSpeech {
       stream = microphone;
       stream.getAudioTracks().forEach((track) => track.addEventListener("ended", end, { once: true }));
 
-      await Promise.all([
-        startCapture(context, microphone, resumed),
-        loadRecognizer(context.sampleRate),
-      ]);
+      connectRecognizer(context.sampleRate);
+      await startCapture(context, microphone, resumed);
     } catch (error) {
       fail(microphoneError(error));
     }

@@ -20,7 +20,7 @@ export function CelebrationSoundToggle({
 
   return (
     <button
-      className="flex min-h-11 shrink-0 items-center gap-2 rounded-full border border-white/30 px-2.5 text-paper enabled:hover:bg-white/10"
+      className="celebration-sound-toggle flex min-h-11 shrink-0 items-center gap-2 rounded-full border border-white/30 px-2.5 text-paper enabled:hover:bg-white/10"
       type="button"
       disabled={disabled}
       aria-label={label}

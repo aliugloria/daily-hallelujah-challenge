@@ -2,9 +2,11 @@
 
 import { useEffect, useRef, useState } from "react";
 import { canUseLocalSpeech, startLocalSpeech, type LocalSpeech } from "../lib/local-speech";
+import { discardLocalSpeechModel, preparedLocalSpeechModel, prepareLocalSpeechModel } from "../lib/local-speech-model";
 import { countHallelujahs, createSpeechCounter, speechRecognitionConstructor, type SpeechRecognizer } from "../lib/speech";
 
-type MicStatus = "idle" | "starting" | "loading" | "listening" | "reconnecting" | "stopping";
+type MicStatus = "idle" | "starting" | "listening" | "reconnecting" | "stopping";
+type BoostStatus = "idle" | "preparing" | "ready" | "failed" | "unsupported";
 type Session = {
   stop?: () => void;
   abort?: () => void;
@@ -34,16 +36,48 @@ function releaseNative(recognition: SpeechRecognizer) {
 
 export function useHallelujahCounter(onCount: (count: number) => boolean) {
   const sessionRef = useRef<Session | null>(null);
-  const preferLocal = useRef(false);
+  const boostRequest = useRef<ReturnType<typeof prepareLocalSpeechModel> | null>(null);
   const [status, setStatus] = useState<MicStatus>("idle");
   const [message, setMessage] = useState("");
   const [pending, setPending] = useState(0);
   const [local, setLocal] = useState(false);
+  const [boostStatus, setBoostStatus] = useState<BoostStatus>("idle");
 
   useEffect(() => () => {
     closeSession(sessionRef.current);
     sessionRef.current = null;
+    boostRequest.current = null;
+    discardLocalSpeechModel();
   }, []);
+
+  function setBoost(enabled: boolean) {
+    if (!enabled) {
+      boostRequest.current = null;
+      discardLocalSpeechModel();
+      setBoostStatus("idle");
+      return;
+    }
+    if (!canUseLocalSpeech()) {
+      setBoostStatus("unsupported");
+      return;
+    }
+    const request = prepareLocalSpeechModel();
+    if (boostRequest.current === request) return;
+    boostRequest.current = request;
+    setBoostStatus("preparing");
+    void request.then(
+      () => {
+        if (boostRequest.current !== request) return;
+        boostRequest.current = null;
+        setBoostStatus("ready");
+      },
+      () => {
+        if (boostRequest.current !== request) return;
+        boostRequest.current = null;
+        setBoostStatus("failed");
+      },
+    );
+  }
 
   function cancel() {
     const session = sessionRef.current;
@@ -74,8 +108,10 @@ export function useHallelujahCounter(onCount: (count: number) => boolean) {
       setMessage(unsupported);
       return false;
     }
-    if (boostQuietSpeech && !localAvailable) {
-      setMessage("Mic boost requires on-device audio support. Turn it off to use the browser’s voice recognition.");
+    const model = localAvailable ? preparedLocalSpeechModel() : undefined;
+    if (!Recognition && !model) {
+      setMessage("");
+      setBoost(true);
       return false;
     }
 
@@ -88,12 +124,18 @@ export function useHallelujahCounter(onCount: (count: number) => boolean) {
       let explanation = "Voice counting couldn’t start. Try again or open the app in your web browser.";
       if (error === "not-allowed" || error === "service-not-allowed") explanation = micDenied;
       else if (error === "audio-capture") explanation = noMic;
-      else if (error === "network") {
-        explanation = "The browser’s speech service is unavailable. Open the app in Chrome or Safari to try voice again.";
+      else if (error === "network" || error === "language-not-supported") {
+        explanation = localAvailable
+          ? "Browser voice lost its connection. Tap Start listening to retry, or use Boost quiet speech for on-device voice."
+          : "Browser voice lost its connection. Tap Start listening to retry.";
       } else if (error === "audio-suspended") {
         explanation = "Your browser paused microphone audio. Tap Start listening to resume on-device voice.";
       } else if (error === "local-failed") {
-        explanation = "On-device voice couldn’t start. Tap Start listening to retry. If you’re in a preview, open the app in your web browser.";
+        discardLocalSpeechModel();
+        setBoostStatus("failed");
+        explanation = Recognition
+          ? "On-device voice couldn’t start. Tap Start listening to use browser voice."
+          : "On-device voice couldn’t start. Tap Start listening to try setting it up again.";
       }
       cancel();
       setMessage(explanation);
@@ -116,12 +158,9 @@ export function useHallelujahCounter(onCount: (count: number) => boolean) {
       session.restart = setTimeout(connect, 300);
     }
 
-    function connectLocal() {
+    function connectLocal(readyModel: NonNullable<typeof model>) {
       setLocal(true);
-      setStatus("loading");
-      setMessage("Setting up on-device voice. The first load is about 40 MB.");
-      const speech: LocalSpeech = startLocalSpeech({
-        onPreparing: () => setMessage("Microphone is on. Catching up while voice recognition loads…"),
+      const speech: LocalSpeech = startLocalSpeech(readyModel, {
         onListening: () => {
           setMessage("");
           setStatus("listening");
@@ -130,7 +169,7 @@ export function useHallelujahCounter(onCount: (count: number) => boolean) {
           const matches = countHallelujahs(transcript);
           handleCount(isFinal ? matches : 0, isFinal ? 0 : matches);
         },
-        onEnd: () => reconnect(connectLocal),
+        onEnd: () => reconnect(() => connectLocal(readyModel)),
         onError: report,
       });
       session.stop = speech.stop;
@@ -185,13 +224,6 @@ export function useHallelujahCounter(onCount: (count: number) => boolean) {
           waitForEnd();
           return;
         }
-        if ((error === "network" || error === "language-not-supported") && localAvailable && session.shouldRestart) {
-          session.abort?.();
-          preferLocal.current = true;
-          setPending(0);
-          connectLocal();
-          return;
-        }
         report(error);
       };
       recognition.onend = finish;
@@ -205,10 +237,10 @@ export function useHallelujahCounter(onCount: (count: number) => boolean) {
       }
     }
 
-    if (Recognition && !preferLocal.current && !boostQuietSpeech) connectNative(Recognition);
-    else connectLocal();
+    if (model && (boostQuietSpeech || !Recognition)) connectLocal(model);
+    else if (Recognition) connectNative(Recognition);
     return sessionRef.current === session;
   }
 
-  return { status, message, pending, local, start, stop, cancel };
+  return { status, message, pending, local, boostStatus, setBoost, start, stop, cancel };
 }
