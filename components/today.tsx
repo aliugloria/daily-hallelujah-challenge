@@ -79,7 +79,7 @@ export function Today() {
           {streak} day streak
         </Link>
       </header>
-      <p className="absolute bottom-8 right-4  w-fit text-white/45 italic text-xs">Please allow app to access your microphone</p>
+      <p className="absolute bottom-8  right-4  w-fit text-white/45 italic text-xs">Please allow app to access your microphone</p>
       {/* rounded-md shadow-2xl backdrop-blur-2xl */}
       <main className="today-content mx-auto w-full text-center">
         <p className="font-extralight text-center text-4xl">

@@ -119,6 +119,7 @@ export function useHallelujahCounter(onCount: (count: number) => boolean) {
       setStatus("loading");
       setMessage("Setting up on-device voice. The first load is about 40 MB.");
       const speech: LocalSpeech = startLocalSpeech({
+        onPreparing: () => setMessage("Microphone is on. Catching up while voice recognition loads…"),
         onListening: () => {
           setMessage("");
           setStatus("listening");
