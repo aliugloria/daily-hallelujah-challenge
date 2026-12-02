@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  allTimeTotal, bestStreak, countOn, currentStreak, localDayKey, millisecondsUntilMidnight, readHistory, updateToday,
+  allTimeTotal, bestStreak, countOn, currentStreak, localDayKey, millisecondsUntilMidnight, readHistory, restoreCompletedDay, updateToday,
 } from "../lib/progress";
 
 test("rolls the active count over at local midnight and preserves yesterday", () => {
@@ -50,6 +50,35 @@ test("counts consecutive completed days while giving an unfinished today a grace
   assert.equal(currentStreak(history, "2026-12-01"), 3);
   assert.equal(currentStreak(history, "2026-12-02"), 0);
   assert.equal(currentStreak(updateToday(history, new Date(2026, 11, 1), 88).history, "2026-12-01"), 4);
+});
+
+test("restoring a past day after one undo reconnects the streak", () => {
+  const yesterday = new Date(2026, 11, 1);
+  const today = new Date(2026, 11, 2);
+  const completed = updateToday({}, yesterday, 100);
+  const undone = updateToday(completed.history, yesterday, -1);
+  const { history } = updateToday(undone.history, today, 100);
+  const saved = readHistory(JSON.stringify(history));
+
+  const restored = restoreCompletedDay(saved, "2026-12-01", "2026-12-02");
+  assert.equal(currentStreak(restored, "2026-12-02"), 2);
+  assert.equal(bestStreak(restored), 2);
+  assert.equal(allTimeTotal(restored), 200);
+  assert.equal(restored["2026-12-01"].celebrated, true);
+  assert.equal(restoreCompletedDay(restored, "2026-12-01", "2026-12-02"), restored);
+});
+
+test("restore requires a past day with a saved completion and exactly one missing count", () => {
+  const history = {
+    "2026-11-28": { count: 99, celebrated: false },
+    "2026-11-29": { count: 0, celebrated: true },
+    "2026-11-30": { count: 98, celebrated: true },
+    "2026-12-02": { count: 99, celebrated: true },
+    "2026-12-03": { count: 99, celebrated: true },
+  };
+  for (const day of Object.keys(history)) {
+    assert.equal(restoreCompletedDay(history, day, "2026-12-02"), history);
+  }
 });
 
 test("loads valid records from malformed storage and clamps out-of-range counts", () => {

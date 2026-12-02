@@ -5,13 +5,14 @@ import { useState } from "react";
 import {
   allTimeTotal,
   bestStreak,
+  canRestoreCompletedDay,
   countOn,
   currentStreak,
   DAILY_GOAL,
   dateFromKey,
   localDayKey,
 } from "../lib/progress";
-import { useProgress } from "../lib/progress-store";
+import { restorePastCompletion, useProgress } from "../lib/progress-store";
 import { ChevronLeft } from "lucide-react";
 
 const weekdays = [
@@ -55,6 +56,7 @@ function MonthArrow({ direction }: { direction: "previous" | "next" }) {
 export function Calendar() {
   const progress = useProgress();
   const [selectedMonth, setSelectedMonth] = useState<string | null>(null);
+  const [restoreMessage, setRestoreMessage] = useState("");
   const month =
     selectedMonth ?? (progress ? `${progress.today.slice(0, 7)}-01` : null);
   const first = month ? dateFromKey(month) : null;
@@ -62,6 +64,11 @@ export function Calendar() {
   const last = first ? new Date(first) : null;
   last?.setMonth(last.getMonth() + 1, 0);
   const days = last?.getDate() ?? 0;
+  const recoverableDays = progress && month
+    ? Object.keys(progress.history).filter((key) =>
+        key.slice(0, 7) === month.slice(0, 7) && canRestoreCompletedDay(progress.history, key, progress.today),
+      ).sort()
+    : [];
   const streak = progress ? currentStreak(progress.history, progress.today) : 0;
   const stats = [
     { label: "current streak", value: streak },
@@ -94,6 +101,7 @@ export function Calendar() {
         {streak} {streak === 1 ? "day" : "days"} of praise
       </h1>
 
+      <p className="empty:sr-only mb-4 text-sm text-gold" role="status">{restoreMessage}</p>
 
 
       <div className="calendar-layout grid items-start">
@@ -168,6 +176,28 @@ export function Calendar() {
                 );
               })}
           </ol>
+          {recoverableDays.length > 0 && (
+            <ul className="mt-4 grid gap-2">
+              {recoverableDays.map((key) => {
+                const date = dateFormatter.format(dateFromKey(key));
+                return (
+                  <li key={key} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/20 bg-navy/90 p-4">
+                    <p className="text-sm text-muted">{date} reached {DAILY_GOAL} and is now at {DAILY_GOAL - 1}.</p>
+                    <button
+                      className="outline-button"
+                      type="button"
+                      aria-label={`Restore completion for ${date}`}
+                      onClick={() => setRestoreMessage(
+                        restorePastCompletion(key) ? `Restored ${date} to ${DAILY_GOAL}.` : "This day is no longer eligible to restore.",
+                      )}
+                    >
+                      Restore completion
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
         </section>
 
 

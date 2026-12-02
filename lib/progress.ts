@@ -54,6 +54,16 @@ export function countOn(history: History, key: string) {
   return history[key]?.count ?? 0;
 }
 
+export function canRestoreCompletedDay(history: History, key: string, today: string) {
+  const day = history[key];
+  return key < today && day?.celebrated === true && day.count === DAILY_GOAL - 1;
+}
+
+export function restoreCompletedDay(history: History, key: string, today: string): History {
+  if (!canRestoreCompletedDay(history, key, today)) return history;
+  return { ...history, [key]: { count: DAILY_GOAL, celebrated: true } };
+}
+
 export function updateToday(history: History, now: Date, action: number | "reset") {
   const key = localDayKey(now);
   const previous = history[key] ?? emptyDay;

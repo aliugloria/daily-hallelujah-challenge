@@ -2,7 +2,7 @@
 
 import { useSyncExternalStore } from "react";
 import {
-  type History, STORAGE_KEY, localDayKey, millisecondsUntilMidnight, readHistory, updateToday,
+  type History, STORAGE_KEY, localDayKey, millisecondsUntilMidnight, readHistory, restoreCompletedDay, updateToday,
 } from "./progress";
 
 type Snapshot = { today: string; history: History };
@@ -67,20 +67,35 @@ export function useProgress() {
   return useSyncExternalStore(subscribe, () => snapshot, () => null);
 }
 
-export function changeToday(action: number | "reset") {
-  const now = new Date();
-  const today = localDayKey(now);
-  const history = storageFailed ? snapshot?.history ?? {} : loadHistory();
-  const result = updateToday(history, now, action);
+function writableHistory() {
+  return storageFailed ? snapshot?.history ?? {} : loadHistory();
+}
 
-  if (result.history !== history) {
+function saveProgress(today: string, previous: History, history: History) {
+  if (history !== previous) {
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(result.history));
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(history));
     } catch {
       storageFailed = true;
     }
   }
 
-  publish({ today, history: result.history });
+  publish({ today, history });
+}
+
+export function changeToday(action: number | "reset") {
+  const now = new Date();
+  const today = localDayKey(now);
+  const history = writableHistory();
+  const result = updateToday(history, now, action);
+  saveProgress(today, history, result.history);
   return { ...result, today };
+}
+
+export function restorePastCompletion(key: string) {
+  const today = localDayKey(new Date());
+  const history = writableHistory();
+  const restored = restoreCompletedDay(history, key, today);
+  saveProgress(today, history, restored);
+  return restored !== history;
 }
