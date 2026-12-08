@@ -1,6 +1,7 @@
 "use client";
 
 import { Check, ChevronDown, SlidersHorizontal } from "lucide-react";
+import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
@@ -138,7 +139,14 @@ export function Today() {
   return (
     <>
       <header className="site-header flex items-center justify-between gap-2 sm:gap-3">
-        <span className="site-title">~DHC~</span>
+        <Image
+          src="/dhc-logo.png"
+          alt="Hallelujah Challenge"
+          width={44}
+          height={44}
+          className="size-9 shrink-0 sm:size-11"
+          unoptimized
+        />
 
         <div className="flex items-center gap-2 sm:gap-5 md:gap-6">
           <Link

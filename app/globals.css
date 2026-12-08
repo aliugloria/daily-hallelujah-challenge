@@ -45,7 +45,6 @@ body::before {
 
 h1,
 h2,
-.site-title,
 .hero-number,
 .total-number {
   /* font-family: var(--font-display); */
@@ -191,12 +190,6 @@ button:disabled {
   font-size: 0.875rem;
   font-style: normal;
   font-weight: 650;
-}
-
-.site-title {
-  font-size: 1.4375rem;
-  font-weight: 700;
-  line-height: 1.18;
 }
 
 .today-content {
@@ -590,10 +583,6 @@ button:disabled {
   .today-footer {
     left: 0;
     padding-inline: 1.25rem;
-  }
-
-  .site-title {
-    font-size: clamp(1.0625rem, 4vw, 1.375rem);
   }
 
   .streak-link {

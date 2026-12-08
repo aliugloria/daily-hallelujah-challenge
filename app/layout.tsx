@@ -11,6 +11,10 @@ export const metadata: Metadata = {
   },
   description:
     "Say hallelujah 100 times a day and celebrate your daily streak.",
+  icons: {
+    icon: "/dhc-logo.png",
+    apple: "/apple-touch-icon.png",
+  },
 };
 
 export default function RootLayout({
