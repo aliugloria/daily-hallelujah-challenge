@@ -653,3 +653,14 @@ gap: 0;
     padding: 1.5rem;
   }
 }
+
+@media (max-width: 380px) {
+  .site-header {
+    padding-inline: 0.75rem;
+  }
+
+  .site-header .streak-link,
+  .site-header .celebration-sound-toggle {
+    padding-inline: 0.625rem;
+  }
+}

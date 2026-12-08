@@ -65,7 +65,10 @@ export function restoreCompletedDay(history: History, key: string, today: string
 }
 
 export function updateToday(history: History, now: Date, action: number | "reset") {
-  const key = localDayKey(now);
+  return updateDay(history, localDayKey(now), action);
+}
+
+export function updateDay(history: History, key: string, action: number | "reset") {
   const previous = history[key] ?? emptyDay;
   const count = action === "reset"
     ? 0

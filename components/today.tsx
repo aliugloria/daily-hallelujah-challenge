@@ -8,7 +8,9 @@ import { useHallelujahCounter } from "../hooks/useHallelujahCounter";
 import { queueVictorySound, setCelebrationSoundListening, stopCelebrationSound } from "../lib/celebration-sound";
 import { celebrateCounts } from "../lib/confetti";
 import { countOn, currentStreak, DAILY_GOAL } from "../lib/progress";
-import { changeToday, useProgress } from "../lib/progress-store";
+import { changeToday, useProgress, useProgressSync } from "../lib/progress-store";
+import { isSupabaseConfigured } from "../lib/supabase";
+import { AccountModal } from "./account";
 import { CelebrationSoundToggle } from "./celebration-sound-toggle";
 
 const showSpeechLog = process.env.NODE_ENV === "development";
@@ -34,6 +36,7 @@ function MicrophoneIcon() {
 
 export function Today() {
   const progress = useProgress();
+  const sync = useProgressSync();
   const router = useRouter();
   const dialog = useRef<HTMLDialogElement>(null);
   const speechLogDialog = useRef<HTMLDialogElement>(null);
@@ -134,7 +137,7 @@ export function Today() {
 
   return (
     <>
-      <header className="site-header flex items-center justify-between gap-3">
+      <header className="site-header flex items-center justify-between gap-2 sm:gap-3">
         <span className="site-title">~DHC~</span>
 
         <div className="flex items-center gap-2 sm:gap-5 md:gap-6">
@@ -147,7 +150,10 @@ export function Today() {
           </Link>
 
           <div className="hidden h-7 w-0.5 bg-white/25 sm:block" aria-hidden="true" />
-          <CelebrationSoundToggle disabled={micOn} />
+          <div className="flex items-center gap-2">
+            <CelebrationSoundToggle disabled={micOn} />
+            {isSupabaseConfigured && <AccountModal />}
+          </div>
         </div>
       </header>
 
@@ -207,7 +213,8 @@ export function Today() {
                 {micLabel}
               </button>
               <p className="mic-message" role="status">
-                {mic.message ||
+                {(!progress && sync?.status === "error" ? "Couldn’t load your progress. Open your account to retry."
+                  : !progress && sync ? "Loading your progress…" : mic.message) ||
                   (mic.status === "listening"
                     ? listeningMessage
                     : mic.status === "starting" || mic.status === "reconnecting"
