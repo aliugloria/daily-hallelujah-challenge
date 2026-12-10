@@ -22,6 +22,7 @@ let onChange: () => void;
 let initialized = false;
 let authReady = !isSupabaseConfigured;
 let lastOperationTime = 0;
+let listening = false;
 
 function accountKey(id: string) {
   return prefix + id + ":";
@@ -136,22 +137,30 @@ function enqueue(payload: { change: Change } | { history: History }) {
   const operation = { ...payload, id: crypto.randomUUID(), created: lastOperationTime };
   setLocalValue(operationKey(account.session.user.id, operation), JSON.stringify(operation));
   account.queue.push(operation);
-  refreshCloudProgress();
+  if (!listening) void refreshCloudProgress();
   onChange();
   return true;
 }
 
+export function setProgressSyncListening(active: boolean) {
+  if (listening === active) return;
+  // Keep confirmed counts in the durable queue while the microphone is active.
+  listening = active;
+  if (!active) void refreshCloudProgress();
+}
+
 export async function refreshCloudProgress() {
   const active = account;
+  if (listening || !active || active.running) return;
   const client = getSupabaseClient();
-  if (!active || !client || active.running) return;
+  if (!client) return;
   active.running = true;
   const accountId = active.session.user.id;
   const requestToken = () => "Bearer " + active.session.access_token;
 
   try {
     do {
-      while (account === active && active.queue.length) {
+      while (!listening && account === active && active.queue.length) {
         if (active.status !== "syncing") {
           active.status = "syncing";
           onChange();
@@ -178,7 +187,7 @@ export async function refreshCloudProgress() {
         active.queue.shift();
         if (account === active) onChange();
       }
-      if (account !== active) return;
+      if (listening || account !== active) return;
 
       const history: History = {};
       const pageSize = 500;
@@ -187,7 +196,7 @@ export async function refreshCloudProgress() {
           .eq("user_id", accountId).order("day").range(start, start + pageSize - 1)
           .setHeader("Authorization", requestToken());
         if (error) throw error;
-        if (account !== active) return;
+        if (listening || account !== active) return;
         for (const { day, count, celebrated } of data) history[day] = { count, celebrated };
         if (data.length < pageSize) break;
       }

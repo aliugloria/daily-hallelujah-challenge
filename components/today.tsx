@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useHallelujahCounter } from "../hooks/useHallelujahCounter";
 import { queueVictorySound, setCelebrationSoundListening, stopCelebrationSound } from "../lib/celebration-sound";
+import { setProgressSyncListening } from "../lib/cloud-progress";
 import { celebrateCounts } from "../lib/confetti";
 import { countOn, currentStreak, DAILY_GOAL } from "../lib/progress";
 import { changeToday, useProgress, useProgressSync } from "../lib/progress-store";
@@ -95,11 +96,15 @@ export function Today() {
     return () => {
       stopCelebrationSound("preview");
       setCelebrationSoundListening(false);
+      setProgressSyncListening(false);
     };
   }, []);
   const micOn = mic.status !== "idle";
   useEffect(() => {
-    if (!micOn) setCelebrationSoundListening(false);
+    if (!micOn) {
+      setCelebrationSoundListening(false);
+      setProgressSyncListening(false);
+    }
   }, [micOn]);
 
   const listeningMessage =
@@ -133,7 +138,11 @@ export function Today() {
   function startListening() {
     if (showSpeechLog) clearSpeechLog();
     setCelebrationSoundListening(true);
-    if (!mic.start(language)) setCelebrationSoundListening(false);
+    setProgressSyncListening(true);
+    if (!mic.start(language)) {
+      setCelebrationSoundListening(false);
+      setProgressSyncListening(false);
+    }
   }
 
   return (
