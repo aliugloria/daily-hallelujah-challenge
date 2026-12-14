@@ -111,6 +111,7 @@ export function cloudStatus() {
 }
 
 export function queueCloudChange(day: string, action: number | "reset" | "restore") {
+  // Normal writes replay against the round's selected day, including after midnight.
   const today = action === "restore" ? localDayKey(new Date()) : day;
   return enqueue({ change: {
     day, today,

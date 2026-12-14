@@ -10,6 +10,7 @@ import {
   currentStreak,
   DAILY_GOAL,
   dateFromKey,
+  GRACE_END_HOUR,
   localDayKey,
 } from "../lib/progress";
 import { restorePastCompletion, useProgress } from "../lib/progress-store";
@@ -213,9 +214,21 @@ export function Calendar() {
               </div>
             ))}
           </dl>
-          <p className="calendar-legend">
-            Gold days are complete.  <br /> Missed a day? Just begin again.
-          </p>
+          <p className="calendar-legend">Gold days are complete.</p>
+          <div className="calendar-legend border-t border-white/15 pt-4">
+            <p className="font-semibold text-paper">Midnight grace period</p>
+            <p className="mt-1 font-semibold text-gold">
+              12:00 a.m. to {GRACE_END_HOUR}:00 a.m. local time ({GRACE_END_HOUR} hours)
+            </p>
+            <p className="mt-3">
+              If yesterday is incomplete, tap <strong>Start listening</strong> during this window
+              and choose <strong>Finish yesterday</strong> or <strong>Start today</strong>.
+            </p>
+            <p className="mt-2">
+              At {GRACE_END_HOUR}:00 a.m., new rounds count toward today. A round you started
+              before the cutoff stays on the date you chose.
+            </p>
+          </div>
         </aside>
       </div>
     </main>

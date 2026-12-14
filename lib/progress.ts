@@ -1,4 +1,5 @@
 export const DAILY_GOAL = 100;
+export const GRACE_END_HOUR = 6;
 
 export const STORAGE_KEY = "hallelujah-challenge:v1";
 
@@ -25,6 +26,18 @@ export function millisecondsUntilMidnight(now: Date) {
   const midnight = new Date(now);
   midnight.setHours(24, 0, 0, 0);
   return midnight.getTime() - now.getTime();
+}
+
+export function graceDay(history: History, now: Date) {
+  if (now.getHours() >= GRACE_END_HOUR) return null;
+  const yesterday = dateFromKey(localDayKey(now));
+  yesterday.setDate(yesterday.getDate() - 1);
+  const day = localDayKey(yesterday);
+  return countOn(history, day) < DAILY_GOAL ? day : null;
+}
+
+export function formatProgressDay(day: string) {
+  return dateFromKey(day).toLocaleDateString("en-US", { month: "long", day: "numeric" });
 }
 
 export function readHistory(raw: string | null): History {

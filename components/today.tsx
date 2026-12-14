@@ -9,8 +9,8 @@ import { useHallelujahCounter } from "../hooks/useHallelujahCounter";
 import { queueVictorySound, setCelebrationSoundListening, stopCelebrationSound } from "../lib/celebration-sound";
 import { setProgressSyncListening } from "../lib/cloud-progress";
 import { celebrateCounts } from "../lib/confetti";
-import { countOn, currentStreak, DAILY_GOAL } from "../lib/progress";
-import { changeToday, useProgress, useProgressSync } from "../lib/progress-store";
+import { countOn, currentStreak, DAILY_GOAL, formatProgressDay, graceDay, localDayKey } from "../lib/progress";
+import { changeProgress, useProgress, useProgressSync } from "../lib/progress-store";
 import { isSupabaseConfigured } from "../lib/supabase";
 import { AccountModal } from "./account";
 import { CelebrationSoundToggle } from "./celebration-sound-toggle";
@@ -41,21 +41,31 @@ export function Today() {
   const sync = useProgressSync();
   const router = useRouter();
   const dialog = useRef<HTMLDialogElement>(null);
+  const choiceDialog = useRef<HTMLDialogElement>(null);
+  const pinnedDay = useRef<string | null>(null);
+  const resetDay = useRef<string | null>(null);
   const speechLogDialog = useRef<HTMLDialogElement>(null);
   const speechLogPanel = useRef<HTMLPreElement>(null);
   const speechLog = useRef<string[]>([]);
   const speechLogFrame = useRef<number | null>(null);
   const [language, setLanguage] = useState("en-US");
-  const count = progress ? countOn(progress.history, progress.today) : 0;
+  const [roundDay, setRoundDay] = useState<string | null>(null);
+  const day = roundDay ?? progress?.today;
+  const priorRound = roundDay !== null && roundDay !== progress?.today;
+  const count = progress && day ? countOn(progress.history, day) : 0;
+  const todayComplete = progress ? countOn(progress.history, progress.today) === DAILY_GOAL : false;
   const streak = progress ? currentStreak(progress.history, progress.today) : 0;
   const complete = count === DAILY_GOAL;
+  const celebrationHref = day ? `/complete/?day=${day}` : "/complete/";
 
   function add(amount: number) {
-    const { added, firstCompletion, reachedGoal, today } = changeToday(amount);
+    const recordedDay = pinnedDay.current;
+    if (!recordedDay) return false;
+    const { added, firstCompletion, reachedGoal } = changeProgress(recordedDay, amount);
     if (added) celebrateCounts(added, reachedGoal);
     if (firstCompletion) {
-      queueVictorySound(today);
-      router.push("/complete/");
+      queueVictorySound(recordedDay);
+      router.push(`/complete/?day=${recordedDay}`);
     }
     return reachedGoal;
   }
@@ -106,6 +116,9 @@ export function Today() {
       setProgressSyncListening(false);
     }
   }, [micOn]);
+  useEffect(() => {
+    if (!progress?.graceDay) choiceDialog.current?.close();
+  }, [progress?.graceDay]);
 
   const listeningMessage =
     mic.pending > 0
@@ -131,11 +144,14 @@ export function Today() {
   function reset() {
     mic.cancel();
     if (showSpeechLog) clearSpeechLog();
-    changeToday("reset");
+    if (resetDay.current) changeProgress(resetDay.current, "reset");
     dialog.current?.close();
   }
 
-  function startListening() {
+  function listenFor(recordedDay: string) {
+    if (!progress || countOn(progress.history, recordedDay) === DAILY_GOAL) return;
+    pinnedDay.current = recordedDay;
+    setRoundDay(recordedDay);
     if (showSpeechLog) clearSpeechLog();
     setCelebrationSoundListening(true);
     setProgressSyncListening(true);
@@ -143,6 +159,25 @@ export function Today() {
       setCelebrationSoundListening(false);
       setProgressSyncListening(false);
     }
+  }
+
+  function startListening() {
+    if (!progress) return;
+    if (priorRound && roundDay) {
+      listenFor(roundDay);
+      return;
+    }
+    const now = new Date();
+    if (graceDay(progress.history, now)) choiceDialog.current?.showModal();
+    else listenFor(localDayKey(now));
+  }
+
+  function chooseDay(choice: "yesterday" | "today") {
+    if (!progress) return;
+    const now = new Date();
+    const recordedDay = choice === "yesterday" ? graceDay(progress.history, now) : localDayKey(now);
+    choiceDialog.current?.close();
+    if (recordedDay) listenFor(recordedDay);
   }
 
   return (
@@ -198,21 +233,29 @@ export function Today() {
 
         <progress
           className="sr-only"
-          aria-label="Today's hallelujahs"
+          aria-label={priorRound && day ? `Hallelujahs for ${formatProgressDay(day)}` : "Today's hallelujahs"}
           max={DAILY_GOAL}
           value={count}
         />
 
         <div className="today-controls">
+          {roundDay && (
+            <p className="text-sm text-muted">Counting for {formatProgressDay(roundDay)}</p>
+          )}
           {complete && !micOn ? (
             <>
               <p className="today-complete-label" role="status">
                 <Check size={18} aria-hidden="true" />
-                Today is complete
+                {priorRound && day ? `${formatProgressDay(day)} is complete` : "Today is complete"}
               </p>
-              <Link className="primary-button mic-button" href="/complete/">
+              <Link className="primary-button mic-button" href={celebrationHref}>
                 View celebration
               </Link>
+              {!priorRound && progress?.graceDay && (
+                <button className="text-link min-h-11" type="button" onClick={startListening}>
+                  Finish yesterday
+                </button>
+              )}
             </>
           ) : (
             <>
@@ -275,6 +318,11 @@ export function Today() {
               </details>
             </>
           )}
+          {priorRound && !micOn && (
+            <button className="text-link min-h-11" type="button" onClick={() => setRoundDay(null)}>
+              Back to today
+            </button>
+          )}
         </div>
 
         {/* hallelujah manual button */}
@@ -295,7 +343,7 @@ export function Today() {
             className="today-action"
             type="button"
             disabled={!count}
-            onClick={() => changeToday(-1)}
+            onClick={() => day && changeProgress(day, -1)}
           >
             Undo
           </button>
@@ -303,7 +351,10 @@ export function Today() {
             className="today-action"
             type="button"
             disabled={!count}
-            onClick={() => dialog.current?.showModal()}
+            onClick={() => {
+              resetDay.current = day ?? null;
+              dialog.current?.showModal();
+            }}
           >
             Reset
           </button>
@@ -350,12 +401,30 @@ export function Today() {
       )}
       <dialog
         className="reset-dialog"
+        ref={choiceDialog}
+        aria-labelledby="round-day-title"
+      >
+        <h2 id="round-day-title">Which day are you counting for?</h2>
+        <div className="mt-5 grid gap-3">
+          <button className="primary-button" type="button" onClick={() => chooseDay("yesterday")}>
+            Finish yesterday{progress?.graceDay ? ` · ${formatProgressDay(progress.graceDay)}` : ""}
+          </button>
+          <button className="outline-button" type="button" onClick={() => chooseDay("today")} disabled={todayComplete}>
+            {todayComplete ? "Today is complete" : "Start today"}
+          </button>
+          <form method="dialog" className="text-right">
+            <button className="text-link min-h-11" type="submit">Cancel</button>
+          </form>
+        </div>
+      </dialog>
+      <dialog
+        className="reset-dialog"
         ref={dialog}
         aria-labelledby="reset-title"
         aria-describedby="reset-description"
       >
-        <h2 id="reset-title">Reset today?</h2>
-        <p id="reset-description">This clears today’s count.</p>
+        <h2 id="reset-title">Reset {priorRound && day ? formatProgressDay(day) : "today"}?</h2>
+        <p id="reset-description">This clears the count for this day.</p>
         <div className="mt-6 flex flex-wrap justify-end gap-3">
           <form method="dialog">
             <button className="outline-button" type="submit">
@@ -363,7 +432,7 @@ export function Today() {
             </button>
           </form>
           <button className="primary-button" type="button" onClick={reset}>
-            Reset today
+            Reset count
           </button>
         </div>
       </dialog>

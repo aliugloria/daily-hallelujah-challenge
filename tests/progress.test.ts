@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  allTimeTotal, bestStreak, countOn, currentStreak, localDayKey, millisecondsUntilMidnight, readHistory, restoreCompletedDay, updateToday,
+  allTimeTotal, bestStreak, countOn, currentStreak, graceDay, localDayKey, millisecondsUntilMidnight, readHistory, restoreCompletedDay, updateDay, updateToday,
 } from "../lib/progress";
 
 test("rolls the active count over at local midnight and preserves yesterday", () => {
@@ -17,6 +17,37 @@ test("rolls the active count over at local midnight and preserves yesterday", ()
   assert.equal(countOn(next.history, "2026-12-31"), 17);
   assert.equal(countOn(next.history, "2027-01-01"), 1);
   assert.equal(allTimeTotal(next.history), 18);
+});
+
+test("offers an incomplete yesterday from midnight up to, but not including, 6 a.m.", () => {
+  const midnight = new Date(2027, 0, 1);
+  const beforeCutoff = new Date(2027, 0, 1, 5, 59, 59, 999);
+  const cutoff = new Date(2027, 0, 1, 6);
+  const history = { "2026-12-31": { count: 38, celebrated: false } };
+
+  assert.equal(graceDay(history, midnight), "2026-12-31");
+  assert.equal(graceDay({}, midnight), "2026-12-31");
+  assert.equal(graceDay(history, beforeCutoff), "2026-12-31");
+  assert.equal(graceDay(history, cutoff), null);
+  assert.equal(graceDay(updateDay(history, "2026-12-31", 62).history, midnight), null);
+});
+
+test("the chosen date can reach its goal after the cutoff and leave today available", () => {
+  const start = new Date(2026, 11, 14, 5, 59);
+  const finish = new Date(2026, 11, 14, 6, 3);
+  const day = graceDay({}, start);
+  assert.ok(day);
+  const partial = updateDay({}, day, 40).history;
+  assert.equal(graceDay(partial, finish), null);
+
+  const completed = updateDay(partial, day, 60);
+  assert.equal(completed.firstCompletion, true);
+  assert.equal(countOn(completed.history, "2026-12-13"), 100);
+  assert.equal(countOn(completed.history, "2026-12-14"), 0);
+  const today = updateToday(completed.history, finish, 100);
+  assert.equal(today.firstCompletion, true);
+  assert.equal(currentStreak(today.history, "2026-12-14"), 2);
+  assert.equal(allTimeTotal(today.history), 200);
 });
 
 test("caps additions and keeps the first-completion marker after undo and reset", () => {

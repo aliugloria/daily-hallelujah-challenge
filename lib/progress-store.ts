@@ -2,13 +2,13 @@
 
 import { useSyncExternalStore } from "react";
 import {
-  type History, STORAGE_KEY, localDayKey, millisecondsUntilMidnight, readHistory, restoreCompletedDay, updateToday,
+  type History, GRACE_END_HOUR, STORAGE_KEY, graceDay, localDayKey, millisecondsUntilMidnight, readHistory, restoreCompletedDay, updateDay,
 } from "./progress";
 import {
   cloudHistory, cloudStatus, getLocalValue, queueCloudChange, queueCloudImport, refreshCloudProgress, startCloudProgress,
 } from "./cloud-progress";
 
-type Snapshot = { today: string; history: History };
+type Snapshot = { today: string; history: History; graceDay: string | null };
 let snapshot: Snapshot | null = null;
 let syncSnapshot: (NonNullable<ReturnType<typeof cloudStatus>> & { canImport: boolean }) | null = null;
 let guestHistory: History | undefined;
@@ -17,10 +17,12 @@ let timer: ReturnType<typeof setTimeout>;
 let storageFailed = false;
 
 function publish() {
-  const today = localDayKey(new Date());
+  const now = new Date();
+  const today = localDayKey(now);
   const history = cloudHistory();
   const local = guestHistory ??= readHistory(getLocalValue(STORAGE_KEY));
-  snapshot = history === null ? null : { today, history: history ?? local };
+  const displayedHistory = history ?? local;
+  snapshot = history === null ? null : { today, history: displayedHistory, graceDay: graceDay(displayedHistory, now) };
   const sync = cloudStatus();
   syncSnapshot = sync ? { ...sync, canImport: !sync.imported && Object.keys(local).length > 0 } : null;
   listeners.forEach((listener) => listener());
@@ -29,12 +31,15 @@ function publish() {
 function refreshClock() {
   const now = new Date();
   const today = localDayKey(now);
-  if (!snapshot || today !== snapshot.today) publish();
+  if (!snapshot || today !== snapshot.today || snapshot.graceDay !== graceDay(snapshot.history, now)) publish();
   if (!document.hidden) void refreshCloudProgress();
 
   clearTimeout(timer);
   // Recheck periodically for changes to the system clock or timezone.
-  timer = setTimeout(refreshClock, Math.min(millisecondsUntilMidnight(now), 60_000));
+  const cutoff = new Date(now);
+  cutoff.setHours(GRACE_END_HOUR, 0, 0, 0);
+  const untilCutoff = cutoff > now ? cutoff.getTime() - now.getTime() : Infinity;
+  timer = setTimeout(refreshClock, Math.min(millisecondsUntilMidnight(now), untilCutoff, 60_000));
 }
 
 function syncStorage(event: StorageEvent) {
@@ -96,17 +101,15 @@ function saveGuestProgress(previous: History, history: History) {
   publish();
 }
 
-export function changeToday(action: number | "reset") {
-  const now = new Date();
-  const today = localDayKey(now);
+export function changeProgress(day: string, action: number | "reset") {
   const cloud = cloudHistory();
   const history = cloud ?? writableGuestHistory();
-  const result = updateToday(history, now, cloud === null ? 0 : action);
+  const result = updateDay(history, day, cloud === null ? 0 : action);
   if (result.history !== history) {
-    if (cloud) queueCloudChange(today, action);
+    if (cloud) queueCloudChange(day, action);
     else saveGuestProgress(history, result.history);
   }
-  return { ...result, today };
+  return result;
 }
 
 export function restorePastCompletion(key: string) {
