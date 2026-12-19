@@ -4,7 +4,7 @@ import { Check, ChevronDown, SlidersHorizontal } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { useHallelujahCounter } from "../hooks/useHallelujahCounter";
 import { queueVictorySound, setCelebrationSoundListening, stopCelebrationSound } from "../lib/celebration-sound";
 import { setProgressSyncListening } from "../lib/cloud-progress";
@@ -15,7 +15,16 @@ import { isSupabaseConfigured } from "../lib/supabase";
 import { AccountModal } from "./account";
 import { CelebrationSoundToggle } from "./celebration-sound-toggle";
 
-const showSpeechLog = process.env.NODE_ENV === "development";
+const isDevelopment = process.env.NODE_ENV === "development";
+
+function subscribeToSpeechLogOption(onChange: () => void) {
+  window.addEventListener("popstate", onChange);
+  return () => window.removeEventListener("popstate", onChange);
+}
+
+function isSpeechLogEnabled() {
+  return isDevelopment || new URLSearchParams(window.location.search).get("speech-debug") === "1";
+}
 
 function MicrophoneIcon() {
   return (
@@ -37,6 +46,7 @@ function MicrophoneIcon() {
 }
 
 export function Today() {
+  const showSpeechLog = useSyncExternalStore(subscribeToSpeechLogOption, isSpeechLogEnabled, () => isDevelopment);
   const progress = useProgress();
   const sync = useProgressSync();
   const router = useRouter();
